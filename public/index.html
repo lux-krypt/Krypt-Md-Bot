@@ -130,6 +130,7 @@
 </main>
 
 <footer>Powered by <strong>Lux Krypt</strong></footer>
+<script src="/js/config.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let mode = 'check', requestedThisVisit = false;
@@ -140,7 +141,7 @@ function show(view){
 }
 async function poll(){
   try{
-    const st = await (await fetch('/api/status')).json();
+    const st = await (await fetch(API('api/status'),{credentials:'include'})).json();
     if (st.status === 'connected'){
       mode = 'conn';
       setDot('on'); $('#state').textContent = 'Connected';
@@ -182,7 +183,7 @@ $('#pairBtn').onclick = async () => {
   if (number.length < 7 || number.length > 15){ err.textContent='Enter a valid WhatsApp number, digits only with country code.'; err.style.display=''; return; }
   $('#pairBtn').disabled = true;
   try{
-    const r = await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
+    const r = await fetch(API('api/pair'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
     const j = await r.json();
     if (!r.ok){ err.textContent = j.error || 'Request failed'; err.style.display=''; $('#pairBtn').disabled=false; return; }
     requestedThisVisit = true;

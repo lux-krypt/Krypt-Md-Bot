@@ -242,7 +242,7 @@ $('#saveOwners').onclick = async () => {
 let ws = null;
 function connectWs() {
   try {
-    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws = new WebSocket(lkWsUrl() + '/ws');
     ws.onmessage = ev => {
       const j = JSON.parse(ev.data);
       if (j.type !== 'logs') return;

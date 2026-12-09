@@ -125,7 +125,26 @@ function runDeploy(args) {
         setTimeout(() => resolve(null), 8000);
     });
 }
+// CORS: browser clients on allowed origins (e.g. the Vercel static frontend)
+// call this API cross-origin with credentials. Everything else stays same-origin.
+const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS || '')
+    .split(',').map(s => s.trim()).filter(Boolean));
+function applyCors(req, res) {
+    const origin = req.headers.origin || '';
+    const ok = ALLOWED_ORIGINS.has(origin) ||
+        (origin.startsWith('https://') && origin.endsWith('.vercel.app'));
+    if (ok) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    }
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return true; }
+    return false;
+}
 async function handleApi(req, res, pathname, body) {
+    if (applyCors(req, res)) return;
     // Public: login only
     if (pathname === '/api/login') {
         const ip = req.socket.remoteAddress || 'unknown';
@@ -133,7 +152,8 @@ async function handleApi(req, res, pathname, body) {
         if (!body || typeof body.token !== 'string' || !ADMIN_HASH ||
             !bcrypt.compareSync(body.token, ADMIN_HASH)) return send(res, 401, { error: 'Invalid password' });
         const sid = newSession();
-        res.setHeader('Set-Cookie', `lk_session=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL / 1000}`);
+        const httpsFwd = req.headers['x-forwarded-proto'] === 'https';
+        res.setHeader('Set-Cookie', `lk_session=${sid}; HttpOnly; Path=/; ${httpsFwd ? 'SameSite=None; Secure; ' : 'SameSite=Lax; '}Max-Age=${SESSION_TTL / 1000}`);
         return send(res, 200, { ok: true });
     }
     if (pathname === '/api/health') return send(res, 200, { ok: true });

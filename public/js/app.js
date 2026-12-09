@@ -1,9 +1,14 @@
 // Lux Krypt Md — shared frontend helpers
+function lkWsUrl() {
+  const b = window.LK_API_BASE || '';
+  if (b) return (b.replace(/^http/, 'ws').replace(/\/+$/, ''));
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+}
 const lk = {
   async api(path, opts = {}) {
-    const r = await fetch(path, {
+    const r = await fetch(API(path), {
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
+      credentials: 'include',
       ...opts,
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
