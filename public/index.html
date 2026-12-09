@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lux Krypt MD — WhatsApp Bot</title>
+<link rel="icon" href="/logo.png">
+<style>
+  :root{--bg:#050506;--card:rgba(20,20,23,.66);--card2:rgba(28,28,32,.72);--line:rgba(255,255,255,.10);--line2:rgba(255,255,255,.18);--fg:#f4f4f5;--muted:#a1a1aa;--dim:#71717a}
+  *{box-sizing:border-box;margin:0}
+  body{min-height:100vh;display:flex;flex-direction:column;font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--fg);background:var(--bg);background-image:radial-gradient(900px 480px at 50% -10%,rgba(255,255,255,.07),transparent 60%),radial-gradient(700px 500px at 90% 110%,rgba(255,255,255,.05),transparent 55%)}
+  nav{position:sticky;top:0;z-index:50;backdrop-filter:blur(16px);background:rgba(5,5,6,.72);border-bottom:1px solid var(--line)}
+  nav .wrap{max-width:960px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;padding:16px 24px}
+  .brand{font-size:1.02rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;text-decoration:none;color:var(--fg)}
+  .navlinks a{color:var(--muted);text-decoration:none;font-size:.84rem;font-weight:600;padding:8px 16px;border-radius:999px;transition:color .2s,background .2s}
+  .navlinks a:hover{color:var(--fg)}
+  .navlinks a.active{color:#050506;background:#f4f4f5}
+  .hero{padding:64px 16px 8px;text-align:center}
+  .hero .kicker{font-size:.72rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  .hero h1{font-size:clamp(2.2rem,7vw,3.6rem);font-weight:800;letter-spacing:-.02em;margin-top:14px;line-height:1.05}
+  .hero p.sub{max-width:520px;margin:16px auto 0;font-size:.95rem;line-height:1.65;color:var(--muted)}
+  .stage{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:44px 16px 72px}
+  .dash-card{width:100%;max-width:460px;background:var(--card);backdrop-filter:blur(20px);border:1px solid var(--line2);border-radius:26px;box-shadow:0 30px 80px -32px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.06);padding:38px 34px;animation:rise .7s cubic-bezier(.2,.7,.2,1) both .1s}
+  .hero .kicker{animation:rise .6s cubic-bezier(.2,.7,.2,1) both}
+  .hero h1{animation:rise .6s cubic-bezier(.2,.7,.2,1) both .08s}
+  .hero p.sub{animation:rise .6s cubic-bezier(.2,.7,.2,1) both .16s}
+  .feat-row{animation:rise .6s cubic-bezier(.2,.7,.2,1) both .24s}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+  @media(prefers-reduced-motion:reduce){.dash-card,.hero .kicker,.hero h1,.hero p.sub,.feat-row{animation:none}}
+  .conn-row{display:flex;align-items:center;gap:10px;padding:13px 16px;background:var(--card2);border:1px solid var(--line);border-radius:14px;margin-bottom:26px}
+  .conn-dot{width:9px;height:9px;border-radius:50%;background:#3f3f46;flex:none;transition:background .3s}
+  .conn-dot.on{background:#f4f4f5;box-shadow:0 0 0 4px rgba(244,244,245,.12)}
+  .conn-dot.wait{background:#f4f4f5;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(244,244,245,.25)}50%{box-shadow:0 0 0 7px rgba(244,244,245,0)}}
+  .conn-label{font-size:.82rem;font-weight:600;color:var(--muted)}
+  .conn-state{margin-left:auto;font-size:.78rem;font-weight:700;letter-spacing:.03em}
+  .field label{display:block;font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  .field input{width:100%;padding:14px 16px;border:1px solid var(--line2);border-radius:14px;background:rgba(255,255,255,.05);color:var(--fg);font-size:1rem;outline:none;transition:border-color .2s,box-shadow .2s;-webkit-appearance:none}
+  .field input::placeholder{color:#52525b}
+  .field input:focus{border-color:rgba(255,255,255,.45);box-shadow:0 0 0 3px rgba(255,255,255,.08)}
+  .btn-pair{width:100%;padding:15px;margin-top:18px;border:1px solid rgba(255,255,255,.25);border-radius:999px;background:rgba(255,255,255,.08);backdrop-filter:blur(8px);color:var(--fg);font-size:.86rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;cursor:pointer;transition:transform .15s,background .2s;-webkit-appearance:none}
+  .btn-pair:hover{background:rgba(255,255,255,.14);transform:translateY(-1px)}
+  .btn-pair:active{transform:translateY(0)}
+  .btn-pair:disabled{opacity:.5;cursor:default;transform:none}
+  .btn-ghost{width:100%;padding:13px;border:1px solid var(--line2);border-radius:999px;background:transparent;color:var(--fg);font-size:.8rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;cursor:pointer;transition:background .2s}
+  .btn-ghost:hover{background:rgba(255,255,255,.06)}
+  .code-box{background:rgba(0,0,0,.5);border:1px solid var(--line);border-radius:18px;padding:26px 16px;text-align:center;margin-top:24px}
+  .code-val{font-family:ui-monospace,'JetBrains Mono',monospace;font-size:clamp(1.7rem,7vw,2.2rem);font-weight:700;letter-spacing:.16em}
+  .code-help{font-size:.78rem;color:var(--muted);margin-top:10px}
+  .steps{font-size:.8rem;color:var(--muted);line-height:2;padding-left:18px;margin-top:20px}
+  .success-ic{width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.09);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;margin:4px auto 0}
+  .success-ic svg{stroke:#f4f4f5;width:28px;height:28px}
+  .success-h{font-size:1.25rem;font-weight:800;text-align:center;letter-spacing:-.01em}
+  .success-p{font-size:.86rem;color:var(--muted);text-align:center}
+  #connView{display:flex;flex-direction:column;gap:22px}
+  .feat-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:34px}
+  .feat{font-size:.74rem;font-weight:600;letter-spacing:.05em;color:var(--muted);padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+  .hint{font-size:.74rem;color:var(--dim);text-align:center;margin-top:26px}
+  .err{font-size:.82rem;color:#f4f4f5;background:rgba(255,255,255,.06);border:1px solid var(--line2);border-radius:12px;padding:10px 14px;display:none;margin-top:14px}
+  footer{text-align:center;font-size:.74rem;color:var(--dim);padding:22px;border-top:1px solid var(--line)}
+  footer strong{color:var(--muted)}
+  @media(max-width:430px){
+    .dash-card{padding:30px 22px;border-radius:22px}
+    .stage{padding:30px 14px 56px}
+    .hero{padding:44px 16px 4px}
+    nav .wrap{padding:14px 16px}
+    .brand{font-size:.92rem;letter-spacing:.1em}
+    .navlinks a{padding:7px 12px;font-size:.78rem}
+    .feat-row{gap:8px}
+  }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="/">Lux Krypt MD</a>
+  <div class="navlinks">
+    <a href="/" class="active">Connect</a>
+  </div>
+</div></nav>
+
+<header class="hero">
+  <p class="kicker">Lux Krypt MD — WhatsApp Bot</p>
+  <h1>Connect your WhatsApp.</h1>
+  <p class="sub">Generate a pairing code, enter it on your phone, and the bot is live in under a minute. Codes are created only when you request one.</p>
+  <div class="feat-row">
+    <span class="feat">Pairing-code linking</span>
+    <span class="feat">Live connection status</span>
+    <span class="feat">Auto-refreshing codes</span>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="dash-card" aria-label="WhatsApp connection">
+    <div class="conn-row">
+      <span class="conn-dot" id="dot"></span>
+      <span class="conn-label">WhatsApp connection</span>
+      <span class="conn-state" id="state">Checking…</span>
+    </div>
+
+    <div id="pairView">
+      <div class="field">
+        <label for="phone">WhatsApp number</label>
+        <input type="tel" id="phone" placeholder="2348012345678" inputmode="numeric" autocomplete="tel-national">
+      </div>
+      <button class="btn-pair" id="pairBtn">Generate Pairing Code</button>
+      <div class="err" id="err"></div>
+
+      <div id="codeWrap" style="display:none">
+        <div class="code-box">
+          <div class="code-val" id="codeVal">····-····</div>
+          <div class="code-help" id="codeHelp"></div>
+        </div>
+        <ol class="steps">
+          <li>Open WhatsApp on the phone to link</li>
+          <li>Settings → Linked devices → Link a device</li>
+          <li>Choose <strong>Link with phone number instead</strong></li>
+          <li>Enter the code above while it is fresh</li>
+        </ol>
+      </div>
+    </div>
+
+    <div id="connView" style="display:none">
+      <div class="success-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <h1 class="success-h">Congratulations!<br>WhatsApp connected successfully.</h1>
+      <p class="success-p" id="connNum"></p>
+      <button class="btn-ghost" id="connectOther">Connect Another Number</button>
+    </div>
+
+    <p class="hint">No pairing code exists until you request one — nothing is stored or prefilled.</p>
+  </section>
+</main>
+
+<footer>Powered by <strong>Lux Krypt</strong></footer>
+<script>
+const $ = s => document.querySelector(s);
+let mode = 'check', requestedThisVisit = false;
+function setDot(cls){ $('#dot').className = 'conn-dot ' + cls; }
+function show(view){
+  $('#pairView').style.display = view==='pair' ? '' : 'none';
+  $('#connView').style.display = view==='conn' ? '' : 'none';
+}
+async function poll(){
+  try{
+    const st = await (await fetch('/api/status')).json();
+    if (st.status === 'connected'){
+      mode = 'conn';
+      setDot('on'); $('#state').textContent = 'Connected';
+      $('#connNum').textContent = st.connectedNumber ? ('Linked as +' + st.connectedNumber) : '';
+      show('conn');
+      return;
+    }
+    $('#connView').style.display = 'none';
+    if (mode === 'conn'){ mode='pair'; show('pair'); resetPairUI(); }
+    if (st.status === 'pairing' && requestedThisVisit && st.pairingCode && (st.codeExpiresInSeconds ?? 0) > 0){
+      mode = 'pair'; setDot('wait'); $('#state').textContent = 'Awaiting code entry';
+      $('#codeWrap').style.display = '';
+      $('#codeVal').textContent = st.pairingCode;
+      const secs = st.codeExpiresInSeconds ?? 60;
+      $('#codeHelp').textContent = 'Fresh code — expires in ' + secs + 's. A new one appears automatically.';
+    } else if (st.status === 'pairing' && st.pairingCode && (st.codeExpiresInSeconds ?? 0) > 0 && !requestedThisVisit){
+      // A code exists from another window/session, but this visitor hasn't
+      // requested one — per requirement, never preload it.
+      mode = 'pair'; setDot(''); $('#state').textContent = 'Not connected';
+      $('#codeWrap').style.display='none';
+    } else if (requestedThisVisit){
+      mode = 'pair'; setDot('wait'); $('#state').textContent = 'Preparing a fresh code…';
+      $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='Waiting for a new code — this can take a few minutes while rate limits cool down.';
+    } else {
+      mode = 'pair'; setDot(''); $('#state').textContent = 'Not connected';
+      $('#codeWrap').style.display='none';
+    }
+  }catch(e){ setDot(''); $('#state').textContent = 'Offline'; }
+}
+function resetPairUI(){
+  $('#codeWrap').style.display='none'; $('#codeVal').textContent='····-····';
+  $('#codeHelp').textContent=''; $('#err').style.display='none';
+  $('#phone').value=''; $('#pairBtn').disabled=false; requestedThisVisit=false;
+}
+$('#pairBtn').onclick = async () => {
+  const number = $('#phone').value.replace(/\D/g,'');
+  const err = $('#err');
+  err.style.display='none';
+  if (number.length < 7 || number.length > 15){ err.textContent='Enter a valid WhatsApp number, digits only with country code.'; err.style.display=''; return; }
+  $('#pairBtn').disabled = true;
+  try{
+    const r = await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
+    const j = await r.json();
+    if (!r.ok){ err.textContent = j.error || 'Request failed'; err.style.display=''; $('#pairBtn').disabled=false; return; }
+    requestedThisVisit = true;
+    setDot('wait'); $('#state').textContent = 'Requesting code…';
+    $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='A fresh code will appear here in a few seconds…';
+  }catch(e){ err.textContent='Network error — try again'; err.style.display=''; $('#pairBtn').disabled=false; }
+};
+$('#connectOther').onclick = () => { mode='pair'; resetPairUI(); show('pair'); setDot(''); $('#state').textContent='Not connected'; };
+setInterval(poll, 2000); poll();
+</script>
+</body>
+</html>

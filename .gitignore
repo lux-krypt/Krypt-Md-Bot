@@ -1,0 +1,55 @@
+# ── Runtime / secrets ───────────────────────────────────────────────
+data/sudo.json
+.env
+data/*.json
+data/*.log
+data/savedoc_config.json
+session/
+tmp/
+temp/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── Dependencies ─────────────────────────────────────────────────────
+node_modules/
+package-lock.json
+
+# ── Replit / agent files — MUST NEVER reach GitHub ──────────────────
+.agents/
+.local/
+.cache/
+.upm/
+.replit
+attached_assets/
+artifacts/
+dara-bot/
+
+# ── Editor ───────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+baileys_store.json
+*-player-script.js
+bin/
+data/clean_store.json
+data/lastSearches.json
+data/takeall-stickers.json
+data/rimuru_memory/
+data/savedocs/
+
+.env
+data/*.json
+data/*.log
+data/dashboard-sessions.json
+.bot.pid
+.bot.lock
+config.js
+audit-results.json
+audit-args-results.json

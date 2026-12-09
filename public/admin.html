@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — Lux Krypt Md</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+<nav class="site-nav"><div class="wrap">
+  <a class="brand" href="/">
+    <span class="tile"><img src="/logo.png" alt="Lux Krypt Md"></span>
+    <span><span class="name">LUX KRYPT MD</span><br><span class="by">by Lux Krypt</span></span>
+  </a>
+  <div class="navlinks">
+    <a href="/">Home</a>
+    <a href="/link.html">Link WhatsApp</a>
+    <a href="/luxadmin" class="active">Admin</a>
+  </div>
+  <span class="secure-chip"><span class="dot"></span> Owner only</span>
+</div></nav>
+
+<!-- login gate -->
+<section class="section" id="loginView">
+  <div class="login-card">
+    <div class="a-card">
+      <p class="kicker left">RESTRICTED</p>
+      <h2 style="font-size:1.5rem;font-weight:800;margin:10px 0 6px;letter-spacing:-.01em">Owner sign-in</h2>
+      <p class="muted" style="font-size:.87rem;margin-bottom:20px">Admin routes are restricted to the bot owner. Enter the admin password to continue.</p>
+      <label class="alabel" for="pw">Admin password</label>
+      <input class="ainput" type="password" id="pw" placeholder="••••••••••••" autocomplete="current-password">
+      <button class="abtn primary block mt" id="loginBtn" style="width:100%;margin-top:18px">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        SIGN IN
+      </button>
+      <p class="helper" id="loginErr" style="margin-top:12px"></p>
+    </div>
+  </div>
+</section>
+
+<!-- admin -->
+<div id="adminView" style="display:none">
+<div class="admin-shell">
+
+  <aside class="admin-rail" id="tabs">
+    <div class="rail-brand">
+      <img src="/logo.png" alt="">
+      <div><div class="t">LUX KRYPT MD</div><div class="s">Owner panel</div></div>
+    </div>
+    <button class="nav-item active" data-tab="overview">
+      <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+      <span class="lbl">Overview</span>
+    </button>
+    <button class="nav-item" data-tab="commands">
+      <svg class="icon" viewBox="0 0 24 24"><polyline points="8 6 3 12 8 18"/><polyline points="16 6 21 12 16 18"/><line x1="13" y1="5" x2="11" y2="19"/></svg>
+      <span class="lbl">Commands</span>
+    </button>
+    <button class="nav-item" data-tab="users">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.7-4.9-4-5.7"/></svg>
+      <span class="lbl">Users</span>
+    </button>
+    <button class="nav-item" data-tab="features">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><line x1="1.5" y1="14" x2="6.5" y2="14"/><line x1="9.5" y1="8" x2="14.5" y2="8"/><line x1="17.5" y1="16" x2="22.5" y2="16"/></svg>
+      <span class="lbl">Features</span>
+    </button>
+    <button class="nav-item" data-tab="settings">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .33 1.76l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.76-.33 1.6 1.6 0 0 0-1 1.47V21a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1-1.47 1.6 1.6 0 0 0-1.76.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0 .33-1.76 1.6 1.6 0 0 0-1.47-1H3a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.47-1 1.6 1.6 0 0 0-.33-1.76l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.6 1.6 0 0 0 1.76.33h.01a1.6 1.6 0 0 0 1-1.47V3a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 1 1.47h.01a1.6 1.6 0 0 0 1.76-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.6 1.6 0 0 0-.33 1.76v.01a1.6 1.6 0 0 0 1.47 1H21a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.47 1z"/></svg>
+      <span class="lbl">Settings</span>
+    </button>
+    <button class="nav-item" data-tab="logs">
+      <svg class="icon" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <span class="lbl">Logs</span>
+    </button>
+    <div class="rail-foot">
+      <button class="nav-item" id="logoutBtn">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span class="lbl">Sign out</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="admin-main">
+    <div class="admin-head">
+      <div>
+        <p class="kicker left" id="headKicker">OWNER PANEL</p>
+        <h1 id="headTitle">Administration</h1>
+      </div>
+      <span class="chip" id="liveChip"><span class="dot"></span> <span id="liveChipText">—</span></span>
+    </div>
+
+    <!-- overview -->
+    <div class="tabpane active" id="tab-overview">
+      <div class="grid a4" id="ovRow"></div>
+      <div class="grid a2" style="margin-top:16px">
+        <div class="a-card"><h3>Session</h3><div class="sub">Live bot connection state</div><div id="ovSession"></div></div>
+        <div class="a-card"><h3>Recent log errors</h3><div class="sub">Errors captured in the recent log window</div><div class="logbox" id="ovErrors" style="max-height:200px">—</div></div>
+      </div>
+      <div class="a-card" style="margin-top:16px">
+        <h3>Bot power</h3>
+        <div class="sub">These actions restart or stop the bot process — the WhatsApp session is never modified.</div>
+        <div class="rowgap">
+          <button class="abtn small" data-power="restart">
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg> Restart</button>
+          <button class="abtn small danger" data-power="stop">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg> Stop</button>
+          <button class="abtn small" data-power="start">
+            <svg class="icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg> Start</button>
+          <span class="faint" id="powerNote" style="font-size:.78rem"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- commands -->
+    <div class="tabpane" id="tab-commands">
+      <div class="a-card">
+        <div class="spread" style="margin-bottom:14px">
+          <h3 style="margin-bottom:0">Command registry</h3>
+          <span class="a-count" id="cmdCount"></span>
+        </div>
+        <input class="ainput" type="text" id="cmdSearch" placeholder="Search commands, aliases, descriptions…" style="margin-bottom:14px">
+        <div class="tbl-wrap" id="cmdTable"></div>
+        <p class="a-note">Toggle enables or disables a command live. Alias adds an alternative dispatch name; description appears in the command browser. Menus keep registry descriptions.</p>
+      </div>
+    </div>
+
+    <!-- users -->
+    <div class="tabpane" id="tab-users">
+      <div class="a-card">
+        <h3>Users</h3>
+        <div class="sub">Everyone who has stored a preference through WhatsApp commands</div>
+        <div class="tbl-wrap" id="userTable"></div>
+      </div>
+    </div>
+
+    <!-- features -->
+    <div class="tabpane" id="tab-features">
+      <div class="a-card">
+        <h3>Global feature toggles</h3>
+        <div class="sub">Owner-level defaults. Individual user overrides in WhatsApp chat always win.</div>
+        <div id="featList"></div>
+      </div>
+    </div>
+
+    <!-- settings -->
+    <div class="tabpane" id="tab-settings">
+      <div class="grid a2">
+        <div class="a-card">
+          <h3>Bot configuration</h3>
+          <div class="sub">Applied with a bot restart on save</div>
+          <label class="alabel" for="setPrefix">Command prefix</label>
+          <input class="ainput" type="text" id="setPrefix" maxlength="3">
+          <label class="alabel" for="setOwner">Owner name</label>
+          <input class="ainput" type="text" id="setOwner" maxlength="40">
+          <label class="alabel" for="setPack">Sticker packname</label>
+          <input class="ainput" type="text" id="setPack" maxlength="40">
+          <button class="abtn primary" id="saveSettings" style="margin-top:18px">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            Save &amp; restart bot</button>
+        </div>
+        <div class="a-card">
+          <h3>Owner numbers</h3>
+          <div class="sub">Server-side config only — never echoed back in full</div>
+          <textarea class="ainput" id="setOwners" rows="5" placeholder="One number per line"></textarea>
+          <button class="abtn primary" id="saveOwners" style="margin-top:14px">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/></svg>
+            Save owners</button>
+          <p class="a-note">Numbers are written to server-side config only and never echoed back in full.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- logs -->
+    <div class="tabpane" id="tab-logs">
+      <div class="a-card">
+        <div class="logbar">
+          <h3 style="margin-bottom:0">Live logs</h3>
+          <div class="rowgap">
+            <label class="checkline"><input type="checkbox" id="autoscroll"> autoscroll</label>
+            <button class="abtn small" id="clearLogView">Clear view</button>
+          </div>
+        </div>
+        <div class="logbox" id="logbox"></div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+
+<!-- confirm modal -->
+<div class="modal-backdrop" id="modal">
+  <div class="modal">
+    <h3 id="modalTitle">Confirm</h3>
+    <p id="modalMsg"></p>
+    <div class="actions">
+      <button class="abtn" id="modalCancel">Cancel</button>
+      <button class="abtn primary" id="modalOk">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/js/app.js"></script>
+<script src="/js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+diff --git a/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js b/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
+index d7b6f69..b56d5f2 100644
+--- a/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
++++ b/node_modules/@whiskeysockets/baileys/lib/Socket/messages-recv.js
+@@ -970,6 +970,18 @@ export const makeMessagesRecvSocket = (config) => {
+                 break;
+             case 'link_code_companion_reg':
+                 const linkCodeCompanionReg = getBinaryNodeChild(node, 'link_code_companion_reg');
++                const linkStage = (linkCodeCompanionReg.attrs || {}).stage;
++                // lk-patch v2: WhatsApp sends link_code_companion_reg notifications with
++                // several stages. 'primary_hello' IS the real claim — it carries
++                // primary_identity_pub + wrapped ephemeral pub + pairing ref and MUST be
++                // processed (v1 of this patch wrongly skipped it, which dropped the
++                // phone's claim and caused a 401 'cco' — captured in trace 2026-12-09).
++                // Only 'refresh_code' is benign (carries just a pairing ref) and crashes
++                // Baileys 7.1.1 with 'Invalid buffer' — skip exactly that stage.
++                if (linkStage === 'refresh_code') {
++                    logger.info({ stage: linkStage }, 'link_code_companion_reg: skipping refresh_code stage');
++                    break;
++                }
+                 const ref = toRequiredBuffer(getBinaryNodeChildBuffer(linkCodeCompanionReg, 'link_code_pairing_ref'));
+                 const primaryIdentityPublicKey = toRequiredBuffer(getBinaryNodeChildBuffer(linkCodeCompanionReg, 'primary_identity_pub'));
+                 const primaryEphemeralPublicKeyWrapped = toRequiredBuffer(getBinaryNodeChildBuffer(linkCodeCompanionReg, 'link_code_pairing_wrapped_primary_ephemeral_pub'));

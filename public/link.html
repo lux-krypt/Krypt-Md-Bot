@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link WhatsApp — Lux Krypt Md</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<nav class="site-nav"><div class="wrap">
+  <a class="brand" href="/">
+    <span class="tile"><img src="/logo.png" alt="Lux Krypt Md"></span>
+    <span><span class="name">LUX KRYPT MD</span><br><span class="by">by Lux Krypt</span></span>
+  </a>
+  <div class="navlinks">
+    <a href="/">Home</a>
+    <a href="/link.html" class="active">Link WhatsApp</a>
+    <a href="/admin.html">Admin</a>
+  </div>
+  <span class="secure-chip"><span class="dot"></span> Secure</span>
+</div></nav>
+
+<section class="stage" style="padding:64px 0 40px"><div class="wrap">
+  <h1 style="font-size:clamp(2rem,5vw,3.2rem)">Link your WhatsApp</h1>
+  <p class="sub">Enter the WhatsApp number the bot should run on. A pairing code appears here — enter it on the phone within 60 seconds. Codes refresh automatically while you wait.</p>
+</div></section>
+
+<section class="section" style="padding-top:0"><div class="wrap narrow">
+  <div class="panel-solid panel-pad mb">
+    <div class="row" style="gap:14px;margin-bottom:26px">
+      <span style="width:44px;height:44px;border-radius:13px;background:#f1f1f3;display:flex;align-items:center;justify-content:center;flex:none"><svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
+      <div style="font-weight:800;font-size:1.15rem">WhatsApp number</div>
+    </div>
+    <div class="field-gap">
+      <label for="phone">Phone number</label>
+      <input type="text" id="phone" placeholder="+234" inputmode="numeric" autocomplete="off">
+      <p class="helper">Include your country code — digits only. Your number is never shown publicly.</p>
+    </div>
+    <button class="btn primary block" id="pairBtn">GET PAIRING CODE</button>
+    <div id="pairResult" style="display:none;margin-top:26px">
+      <div class="code-display" id="code">····-····</div>
+      <p class="helper" style="text-align:center;margin-top:14px" id="codeHelp"></p>
+      <ol class="helper" style="margin:12px 0 0 20px;line-height:1.9">
+        <li>Open WhatsApp on the phone that will run the bot</li>
+        <li>Settings → Linked devices → Link a device</li>
+        <li>Choose <strong>Link with phone number instead</strong></li>
+        <li>Type the code shown above before it expires</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="panel panel-pad">
+    <div class="spread" style="margin-bottom:18px">
+      <div style="font-weight:800">Connection status</div>
+      <span id="statusChip"></span>
+    </div>
+    <div class="grid c3">
+      <div class="stat-tile"><div class="v mono" id="s-number" style="font-size:1rem">—</div><div class="l">Session</div></div>
+      <div class="stat-tile"><div class="v mono" id="s-since" style="font-size:1rem">—</div><div class="l">Connected since</div></div>
+      <div class="stat-tile"><div class="v mono" id="s-code" style="font-size:1rem">—</div><div class="l">Last disconnect</div></div>
+    </div>
+  </div>
+</div></section>
+
+<footer class="site"><div class="wrap"><span>Powered by <strong>Lux Krypt</strong></span></div></footer>
+<script src="/js/app.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+async function poll(){
+  try{
+    const st = await lk.api('/api/status');
+    $('#statusChip').innerHTML = lk.statusChip(st.status);
+    $('#s-number').textContent = st.connectedNumber ? '+' + st.connectedNumber : (st.pairingNumber ? 'pairing…' : '—');
+    $('#s-since').textContent = st.connectedAt ? new Date(st.connectedAt).toLocaleTimeString() : '—';
+    $('#s-code').textContent = st.lastStatusCode != null ? String(st.lastStatusCode) : '—';
+    if (st.status === 'pairing' && st.pairingCode){
+      $('#pairResult').style.display='';
+      $('#code').textContent = st.pairingCode;
+      const secs = st.codeExpiresInSeconds ?? 60;
+      $('#code').classList.toggle('code-expired', secs <= 0);
+      $('#codeHelp').textContent = secs > 0 ? 'New code in ' + secs + 's — a fresh one appears automatically.' : 'Expired — generating a fresh one…';
+    } else if (st.status === 'connected'){
+      $('#pairResult').style.display='';
+      $('#code').textContent = 'LINKED';
+      $('#codeHelp').textContent = 'Session linked successfully.';
+    }
+  }catch(e){ $('#statusChip').innerHTML = lk.statusChip('stopped'); }
+}
+setInterval(poll, 2000); poll();
+$('#pairBtn').onclick = async () => {
+  const number = $('#phone').value.replace(/\D/g,'');
+  if (number.length < 7) return lk.toast('Enter a valid number in international format');
+  $('#pairBtn').disabled = true;
+  try{
+    await lk.api('/api/pair', {method:'POST', body:{number}});
+    lk.toast('Requesting code — watch this page');
+    $('#pairResult').style.display='';
+    $('#code').textContent = '····-····';
+    $('#codeHelp').textContent = 'Waiting for the pairing code…';
+  }catch(e){ lk.toast(e.message); }
+  $('#pairBtn').disabled = false;
+};
+</script>
+</body>
+</html>
