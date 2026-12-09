@@ -50,6 +50,8 @@ data/*.log
 data/dashboard-sessions.json
 .bot.pid
 .bot.lock
-config.js
+/config.js
 audit-results.json
 audit-args-results.json
+.vercel
+.env*
