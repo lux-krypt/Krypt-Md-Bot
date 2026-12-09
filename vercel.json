@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "installCommand": "echo 'Static frontend — no install'",
+  "buildCommand": "echo \"window.LK_API_BASE = '${LK_API_BASE:-}';\" > public/js/config.js && echo \"function API(path){const b=(window.LK_API_BASE||'').replace(/\\/+$/,'');return b+'/'+path.replace(/^\\/+/, '');}\" >> public/js/config.js",
+  "headers": [
+    {
+      "source": "/js/config.js",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+    }
+  ]
+}
