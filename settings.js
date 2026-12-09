@@ -43,9 +43,9 @@ const settings = {
   githubToken: process.env.GITHUB_TOKEN || "",
 
   // GitHub repo — used for git auto-update AND as ZIP fallback
-  githubRepo: "https://github.com/adtelecominfo-png/DaraTech-Bot-V1",
+  githubRepo: "https://github.com/lux-krypt/Krypt-Md-Bot",
   githubBranch: "main",
-  updateZipUrl: "https://github.com/adtelecominfo-png/DaraTech-Bot-V1/archive/refs/heads/main.zip",
+  updateZipUrl: "https://github.com/lux-krypt/Krypt-Md-Bot/archive/refs/heads/main.zip",
   // How often (in seconds) the bot checks for updates automatically (default: 39s)
   autoUpdateInterval: 39,
 };

@@ -452,7 +452,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
 
             if (buttonId === 'channel') {
                 await sock.sendMessage(chatId, { 
-                    text: '📢 *Join our Channel:*\https://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40' 
+                    text: `📢 *Join our Channel:* ${process.env.WA_CHANNEL_URL || ''}` 
                 }, { quoted: message });
                 return;
             } else if (buttonId === 'owner') {
@@ -461,7 +461,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
                 return;
             } else if (buttonId === 'support') {
                 await sock.sendMessage(chatId, { 
-                    text: `🔗 *Lux Krypt Md WhatsApp Channel*\n\nhttps://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40` 
+                    text: `🔗 *Lux Krypt Md WhatsApp Channel*\n\n${process.env.WA_CHANNEL_URL || ''}` 
                 }, { quoted: message });
                 return;
             }

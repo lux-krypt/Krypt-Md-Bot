@@ -519,7 +519,7 @@ Built for educational purposes. Use responsibly. Developers are not responsible 
 
 <div align="center">
 
-Made with ❤️ by **Lux Krypt Md** · [GitHub](https://github.com/adtelecominfo-png)
+Made with ❤️ by **Lux Krypt Md** · [GitHub](https://github.com/lux-krypt)
 
 ⭐ Star this repo if it helps you!
 

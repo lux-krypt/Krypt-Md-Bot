@@ -4,7 +4,7 @@ const path = require('path');
 async function githubCommand(sock, chatId, message) {
     try {
         let txt = `*Lux Krypt Md REPO* \n\n`;
-        txt += `\`\`\`Repo : https://github.com/adtelecominfo-png/Lux Krypt Md-Bot-V1\`\`\`\n\n`;
+        txt += `\`\`\`Repo : https://github.com/lux-krypt/Lux Krypt Md-Bot-V1\`\`\`\n\n`;
         txt += `\`\`\`Kindly fork and star the repo ⭐\`\`\`\n\n`;
         txt += `> DEV : Lux Krypt Md SHOP ✪`;
 
@@ -30,7 +30,7 @@ async function githubCommand(sock, chatId, message) {
     } catch (error) {
         console.error('Error in github command:', error);
         await sock.sendMessage(chatId, {
-            text: `*Lux Krypt Md Bot V1 REPO*\n\n\`\`\`https://github.com/adtelecominfo-png/Lux Krypt Md-Bot-V1\`\`\`\n\n> DEV : Lux Krypt Md SHOP ✪`
+            text: `*Lux Krypt Md Bot V1 REPO*\n\n\`\`\`https://github.com/lux-krypt/Lux Krypt Md-Bot-V1\`\`\`\n\n> DEV : Lux Krypt Md SHOP ✪`
         }, { quoted: message });
     }
 }

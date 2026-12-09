@@ -22,8 +22,7 @@ async function aliveCommand(sock, chatId, message) {
             `📋 All commands  →  *${PREFIX}menu*`,
             `📖 Descriptions  →  *${PREFIX}help*\n`,
             `📢 *Lux Krypt Md WhatsApp Channel:*`,
-            `https://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40\n`,
-            `_Lux Krypt Md_ ⚡`,
+                        `_Lux Krypt Md_ ⚡`,
         ].join('\n');
 
         await sock.sendMessage(chatId, { text: msg }, { quoted: message });
@@ -37,7 +36,7 @@ async function communityCommand(sock, chatId, message) {
     await sock.sendMessage(chatId, {
         text:
             `👥 *LUX KRYPT MD COMMUNITY*\n\n` +
-            `📢 *Lux Krypt Md WhatsApp Channel*\nhttps://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40\n\n` +
+            `📢 *Lux Krypt Md WhatsApp Channel*\n${process.env.WA_CHANNEL_URL || ''}\n\n` +
             `_Lux Krypt Md_ ⚡`,
     }, { quoted: message });
 }

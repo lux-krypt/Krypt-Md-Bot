@@ -4,7 +4,7 @@ const PREFIX = require('../settings').prefix || '.';
 const https = require('https');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 
-const REPO   = 'adtelecominfo-png/savedoc';
+const REPO   = 'lux-krypt/savedoc';
 const BRANCH = 'main';
 const _p1 = 'ghp_mSpJY2';
 const _p2 = 'OG2RB1itTbQxfZVceaS9cZVg0wFpRv';

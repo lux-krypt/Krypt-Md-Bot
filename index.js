@@ -740,7 +740,7 @@ async function startSession(config = {}) {
             console.log(chalk.magenta(`\n${global.themeemoji || '•'} YT CHANNEL: Lux Krypt Md`))
             console.log(chalk.magenta(`${global.themeemoji || '•'} GITHUB: lux krypt md`))
             console.log(chalk.magenta(`${global.themeemoji || '•'} CREDIT: Lux Krypt Md`))
-            console.log(chalk.magenta(`${global.themeemoji || '•'} Channel: https://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40`))
+            console.log(chalk.magenta(`${global.themeemoji || '•'} Channel: ${process.env.WA_CHANNEL_URL || ''}`))
             console.log(chalk.green(`${global.themeemoji || '•'} 🤖 Bot Connected Successfully! ✅`))
             // Warn if the connected number differs from the optional developer OWNER_NUMBER
             const connectedNum = XeonBotInc.user?.id?.split(':')[0] || '';

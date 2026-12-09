@@ -2,7 +2,7 @@
 # Reinitializes the dara-bot git repo if .git gets wiped by Replit checkpoints.
 # Run: bash setup-git.sh
 
-REMOTE="https://${GITHUB_PERSONAL_ACCESS_TOKEN}@github.com/adtelecominfo-png/Lux Krypt Md-Bot-V1.git"
+REMOTE="https://${GITHUB_PERSONAL_ACCESS_TOKEN}@github.com/lux-krypt/Krypt-Md-Bot.git"
 
 if [ -d ".git" ] && [ -f ".git/config" ]; then
   echo "✅ Git already initialized."

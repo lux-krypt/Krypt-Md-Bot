@@ -150,7 +150,7 @@ async function sendOverview(sock, chatId, message) {
         ``,
         ``,
         `${RULE}`,
-        `${BLUE} *LUX KRYPT MD* — WhatsApp Channel\nhttps://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40`,
+        `${BLUE} *LUX KRYPT MD* — WhatsApp Channel\n${process.env.WA_CHANNEL_URL || ''}`,
     ].join('\n');
 
     await sendWithImage(sock, chatId, message, body);
@@ -240,7 +240,7 @@ async function sendCategoryHelp(sock, chatId, message, input) {
         tipText,
         ``,
         `${RULE}`,
-        `${BLUE2} *LUX KRYPT MD* — WhatsApp Channel\nhttps://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40`,
+        `${BLUE2} *LUX KRYPT MD* — WhatsApp Channel\n${process.env.WA_CHANNEL_URL || ''}`,
     ].join('\n');
 
     await sendWithImage(sock, chatId, message, body);

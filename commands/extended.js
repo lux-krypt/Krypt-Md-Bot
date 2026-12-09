@@ -93,7 +93,7 @@ async function donateCommand(sock, chatId, message) {
         `No paid APIs are bundled — every feature runs on free endpoints or local processing.`,
         ``,
         `If you want to support development, join and share the channel:`,
-        `https://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40`,
+        
     ].join('\n'));
 }
 

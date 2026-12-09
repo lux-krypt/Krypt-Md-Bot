@@ -48,7 +48,7 @@ async function pingCommand(sock, chatId, message) {
             row('host', `${os.type().toLowerCase()} ${os.arch()} · ${usedMB(usedMem)} / ${Math.round(totalMem)}MB`),
             row('version', `v${ver} · Lux Krypt Md`),
             RULE,
-            `${BLUE} *LUX KRYPT MD* — WhatsApp Channel\nhttps://whatsapp.com/channel/0029Vb8XnPnHVvTeZkCu4k40`,
+            `${BLUE} *LUX KRYPT MD* — WhatsApp Channel\n${process.env.WA_CHANNEL_URL || ''}`,
         ].join('\n');
 
         await sock.sendMessage(chatId, { text, edit: sentMsg.key });
