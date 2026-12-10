@@ -8,6 +8,8 @@ const crypto = require('crypto');
 const webp = require('node-webpmux');
 const settings = require('../settings');
 
+const MAX_STICKER_BYTES = 900 * 1024;
+
 function textOf(message) {
     return message?.conversation ||
         message?.extendedTextMessage?.text ||
@@ -37,37 +39,87 @@ async function downloadUrl(url) {
     };
 }
 
-function runFfmpeg(input, args) {
+function tempPath(ext, prefix = 'luxkrypt-sticker') {
+    const dir = path.join(process.cwd(), 'tmp');
+    fs.mkdirSync(dir, { recursive: true });
+    return path.join(dir, `${prefix}-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+}
+
+function runFfmpegArgs(args) {
     return new Promise((resolve, reject) => {
         const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
         const output = [];
         const errors = [];
         ff.stdout.on('data', chunk => output.push(chunk));
         ff.stderr.on('data', chunk => errors.push(chunk));
-        ff.on('error', reject);
+        ff.on('error', err => reject(new Error(`ffmpeg not available: ${err.message}`)));
         ff.on('close', code => {
             if (code === 0 && output.length) return resolve(Buffer.concat(output));
             reject(new Error(Buffer.concat(errors).toString() || `ffmpeg exited with code ${code}`));
         });
         ff.stdin.on('error', () => {});
-        ff.stdin.end(input);
+        ff.stdin.end();
     });
 }
 
-async function convertToWebp(input, animated) {
+function isAnimatedWebp(buffer) {
+    if (!buffer || buffer.length < 30 || buffer.subarray(0, 4).toString() !== 'RIFF' ||
+        buffer.subarray(8, 12).toString() !== 'WEBP') return false;
+    return (buffer.subarray(12, 16).toString() === 'VP8X' && (buffer[20] & 0x02) !== 0) ||
+        buffer.includes(Buffer.from('ANIM'));
+}
+
+/**
+ * Convert media into a WebP sticker.
+ * - Images: single-frame, transparent background.
+ * - Video/GIF: animated WebP with progressive quality profiles; falls back to a
+ *   single frame if the animated encode fails or stays oversized.
+ */
+async function convertToWebp(inputFile, animated) {
     const common = [
-        '-i', 'pipe:0',
-        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000'
+        '-i', inputFile,
+        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1'
     ];
     if (animated) {
-        // This FFmpeg build emits invalid multi-frame WebP for some video inputs.
-        // Use the first frame so .sticker always produces a valid WhatsApp sticker.
-        return runFfmpeg(input, [
-            ...common, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0',
-            '-q:v', '55', '-compression_level', '6', '-f', 'webp', 'pipe:1'
-        ]);
+        // Progressive profiles: try higher quality first, shrink until it fits.
+        const profiles = [
+            ['-t', '6', '-r', '15', '-q:v', '60'],
+            ['-t', '5', '-r', '12', '-q:v', '45'],
+            ['-t', '4', '-r', '10', '-q:v', '35'],
+            ['-t', '3', '-r', '8', '-q:v', '25'],
+        ];
+        for (const [t, r, q] of profiles) {
+            try {
+                const out = await runFfmpegArgs([
+                    ...common, t, '-an', '-c:v', 'libwebp', r,
+                    '-q:v', q, '-compression_level', '6', '-loop', '0',
+                    '-vsync', '0', '-f', 'webp', 'pipe:1'
+                ]);
+                if (out.length && out.length <= MAX_STICKER_BYTES) return out;
+                if (out.length) {
+                    // keep the best oversized candidate for external compression
+                    var lastGood = out;
+                }
+            } catch (err) {
+                console.error('[sticker] animated profile failed:', err.message);
+            }
+        }
+        if (lastGood) {
+            try {
+                const out = await runFfmpegArgs([
+                    '-i', inputFile,
+                    '-vf', 'scale=384:384:force_original_aspect_ratio=decrease,fps=10,pad=384:384:-1:-1:color=#00000000,setsar=1',
+                    '-t', '3', '-an', '-c:v', 'libwebp', '-q:v', '25', '-compression_level', '6',
+                    '-loop', '0', '-vsync', '0', '-f', 'webp', 'pipe:1'
+                ]);
+                if (out.length && out.length <= MAX_STICKER_BYTES) return out;
+            } catch (err) {
+                console.error('[sticker] animated downscale failed:', err.message);
+            }
+        }
+        console.error('[sticker] animated encode did not fit; falling back to single frame');
     }
-    return runFfmpeg(input, [
+    return runFfmpegArgs([
         ...common, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0',
         '-q:v', '75', '-compression_level', '6', '-f', 'webp', 'pipe:1'
     ]);
@@ -79,7 +131,7 @@ async function addMetadata(buffer) {
     const json = {
         'sticker-pack-id': crypto.randomBytes(16).toString('hex'),
         'sticker-pack-name': settings.packname || 'Lux Krypt Md',
-        'sticker-pack-publisher': settings.author || 'Lux Krypt Md',
+        'sticker-pack-publisher': settings.botOwner || settings.author || 'Lux Krypt Md',
         emojis: ['🤖']
     };
     const exifHeader = Buffer.from([
@@ -107,10 +159,11 @@ async function stickerCommand(sock, chatId, message) {
 
     const mediaMessage = targetMessage.message?.imageMessage ||
         targetMessage.message?.videoMessage ||
+        targetMessage.message?.stickerMessage ||
         targetMessage.message?.documentMessage;
     const commandText = textOf(message.message);
     const quotedText = quotedMessage ? textOf(quotedMessage) : '';
-    const url = extractUrl(quotedText) || extractUrl(commandText.replace(/^\$s(ticker)?\s*/i, ''));
+    const url = extractUrl(quotedText) || extractUrl(commandText.replace(/^\.s(ticker)?\s*/i, ''));
 
     if (!mediaMessage && !url) {
         return sock.sendMessage(chatId, {
@@ -136,27 +189,31 @@ async function stickerCommand(sock, chatId, message) {
         if (!mediaBuffer?.length) throw new Error('Downloaded media is empty');
 
         const animated = /video|gif|webm/i.test(contentType) ||
-            Boolean(mediaMessage?.seconds) || /\.(gif|mp4|webm|mov)(?:\?|$)/i.test(url || '');
-        const tempDir = path.join(process.cwd(), 'tmp');
-        fs.mkdirSync(tempDir, { recursive: true });
-        tempInput = path.join(tempDir, `sticker-input-${process.pid}-${Date.now()}`);
+            Boolean(mediaMessage?.seconds) || /\.(gif|mp4|webm|mov)(?:\?|$)/i.test(url || '') ||
+            isAnimatedWebp(mediaBuffer);
+        // Already-WebP input: skip conversion entirely (ffmpeg's webp demuxer
+        // cannot decode some animated WebP files) — just attach metadata.
+        if (mediaBuffer.subarray(0, 4).toString() === 'RIFF' &&
+            mediaBuffer.subarray(8, 12).toString() === 'WEBP' &&
+            mediaBuffer.length <= MAX_STICKER_BYTES) {
+            const finalBuffer = await addMetadata(mediaBuffer);
+            await sock.sendMessage(chatId, { sticker: finalBuffer }, { quoted: message });
+            return;
+        }
+        tempInput = tempPath(path.extname(url || '') || '.bin');
         fs.writeFileSync(tempInput, mediaBuffer);
 
-        let webpBuffer = await convertToWebp(mediaBuffer, animated);
-        if (animated && webpBuffer.length > 900 * 1024) {
-            webpBuffer = await runFfmpeg(mediaBuffer, [
-                '-i', 'pipe:0', '-frames:v', '1',
-                '-vf', 'scale=320:320:force_original_aspect_ratio=decrease,pad=320:320:(ow-iw)/2:(oh-ih)/2:color=#00000000',
-                '-c:v', 'libwebp', '-q:v', '35', '-compression_level', '6', '-f', 'webp', 'pipe:1'
-            ]);
+        let webpBuffer = await convertToWebp(tempInput, animated);
+        if (webpBuffer.length > MAX_STICKER_BYTES) {
+            throw new Error(`Sticker is too large (${(webpBuffer.length / 1024).toFixed(0)} KB) even after compression`);
         }
 
         const finalBuffer = await addMetadata(webpBuffer);
         await sock.sendMessage(chatId, { sticker: finalBuffer }, { quoted: message });
     } catch (error) {
-        console.error('[sticker]', error);
+        console.error('[sticker] failed:', error.message);
         await sock.sendMessage(chatId, {
-            text: 'Failed to create sticker. Reply to a valid image/video or a working image URL and try again.'
+            text: `Failed to create sticker.\n_${error.message}_\n\nReply to a valid image/video or a working image URL and try again.`
         }, { quoted: message });
     } finally {
         if (tempInput) {

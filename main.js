@@ -61,6 +61,7 @@ const { demoteCommand } = require('./commands/demote');
 const muteCommand = require('./commands/mute');
 const unmuteCommand = require('./commands/unmute');
 const stickerCommand = require('./commands/sticker');
+const { toStickerVidCommand } = require('./commands/tostickervid');
 const takeallCommand = require('./commands/takeall');
 const isAdmin = require('./lib/isAdmin');
 const warnCommand = require('./commands/warn');
@@ -875,6 +876,10 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             case userMessage === (PREFIX+'sticker') || userMessage === (PREFIX+'s'):
                 await stickerCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case userMessage.startsWith(PREFIX+'tostickervid'):
+                await toStickerVidCommand(sock, chatId, message, userMessage);
                 commandExecuted = true;
                 break;
             case userMessage.startsWith(PREFIX+'warnings'):
