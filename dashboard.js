@@ -146,6 +146,7 @@ function applyCors(req, res) {
     return false;
 }
 async function handleApi(req, res, pathname, body) {
+    const parsedUrl = new URL(req.url, 'http://localhost');
     if (applyCors(req, res)) return;
     // Public: login only
     if (pathname === '/api/login') {
@@ -313,24 +314,30 @@ async function handleApi(req, res, pathname, body) {
         const number = String((body && body.number) || '').replace(/\D/g, '');
         if (number.length < 7 || number.length > 15) return send(res, 400, { error: 'Enter a valid WhatsApp number in international format, digits only (e.g. 2348012345678).' });
         const id = userSessions.sessionIdForNumber(number);
+        // Per-session access token: returned ONCE to the requesting user, stored
+        // only as a hash. Required for /code, /logout and for reading the code.
+        const token = crypto.randomBytes(32).toString('hex');
         const st = userSessions.readSessionStatus(id);
         // Same number already authenticated → return its live session directly.
+        // NO token is (re)issued here: issuing tokens to anyone who types a
+        // connected number would let them hijack the real owner's session.
         if (st && st.status === 'connected' && userSessions.isAlive(id)) {
-            return send(res, 200, { ok: true, sessionId: id, status: 'connected', message: 'This number is already connected.' });
+            return send(res, 200, { ok: true, sessionId: id, status: 'connected', tokenIssued: false, message: 'This number is already connected.' });
         }
-        // One click = one pairing request: this session's own click flag.
         try {
+            // One click = one pairing request: this session's own click flag.
             fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-click-${id}.json`), JSON.stringify({ ts: Date.now() }));
         } catch {}
         // Fresh request window for this session's own rate-limit counter.
         try {
             fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-requests-${id}.json`), JSON.stringify({ times: [] }, null, 2));
         } catch {}
-        const started = userSessions.startSession(id, number);
+        const started = userSessions.startSession(id, number, token);
         if (!started) return send(res, 503, { error: 'Server session limit reached — try again later.' });
         return send(res, 200, {
             ok: true,
             sessionId: id,
+            token,
             status: 'connecting',
             message: 'Your dedicated session is starting. A pairing code will appear here within ~15 seconds.',
         });
@@ -340,13 +347,19 @@ async function handleApi(req, res, pathname, body) {
     if (pathname.startsWith('/api/session/') && req.method === 'GET') {
         const id = decodeURIComponent(pathname.split('/')[3] || '');
         if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
-        return send(res, 200, userSessions.publicSessionState(id));
+        const token = parsedUrl.searchParams.get('token') || '';
+        return send(res, 200, userSessions.publicSessionState(id, token));
     }
 
     // Request a fresh pairing code for an existing session (new click).
+    // Token-gated: only the caller bound to this session at pair time may
+    // restart its process or read a live code.
     if (pathname.startsWith('/api/session/') && pathname.endsWith('/code') && req.method === 'POST') {
         const id = decodeURIComponent(pathname.split('/')[3] || '');
         if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
+        if (!userSessions.verifyToken(id, (body && body.token) || parsedUrl.searchParams.get('token') || '')) {
+            return send(res, 403, { error: 'Not authorized for this session.' });
+        }
         const st = userSessions.readSessionStatus(id);
         const number = (st && st.pairingNumber) || '';
         if (!number) return send(res, 404, { error: 'Unknown session — request a new pairing code from the start.' });
@@ -365,10 +378,14 @@ async function handleApi(req, res, pathname, body) {
     }
 
     // Logout ONE user session — scoped strictly to its own id; other users,
-    // and the bot owner's session, are never touched.
+    // and the bot owner's session, are never touched. Token-gated: knowing
+    // a phone number is NOT enough to destroy someone else's session.
     if (pathname.startsWith('/api/session/') && pathname.endsWith('/logout') && req.method === 'POST') {
         const id = decodeURIComponent(pathname.split('/')[3] || '');
         if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
+        if (!userSessions.verifyToken(id, (body && body.token) || parsedUrl.searchParams.get('token') || '')) {
+            return send(res, 403, { error: 'Not authorized for this session.' });
+        }
         userSessions.stopSession(id, { wipe: true });
         return send(res, 200, { ok: true, status: 'not_connected' });
     }

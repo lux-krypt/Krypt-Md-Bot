@@ -45,7 +45,10 @@ stop() {
     kill "$PID" 2>/dev/null
     rm -f "$PIDFILE"
     echo "Supervisor stopped. (node process may take a moment to exit)"
-    pgrep -f "node index.js" | grep -v "^$" && pkill -f "node index.js"
+    # SECURITY: kill ONLY the supervisor's own bot child. A global
+    # `pkill -f "node index.js"` here would also murder every multi-user
+    # WhatsApp session spawned by the dashboard (lib/userSessionManager.js).
+    pgrep -P "$PID" | grep -v "^$" && pkill -P "$PID"
   else
     echo "Not running"
   fi

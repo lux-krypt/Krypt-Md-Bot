@@ -137,6 +137,9 @@
 const $ = s => document.querySelector(s);
 let sessionId = null;
 try { sessionId = localStorage.getItem('lk_pair_session') || null; } catch {}
+let sessionToken = null;
+try { sessionToken = localStorage.getItem('lk_pair_token') || null; } catch {}
+const authQS = () => sessionToken ? ('?token=' + encodeURIComponent(sessionToken)) : '';
 const STATES = {
   not_connected:  ['',      'Not connected'],
   connecting:     ['wait',  'Connecting…'],
@@ -166,7 +169,7 @@ async function poll(){
   }
   let st;
   try{
-    const r = await fetch(API('api/session/' + sessionId), {credentials:'include'});
+    const r = await fetch(API('api/session/' + sessionId + authQS()), {credentials:'include'});
     st = await r.json();
     if (!r.ok) throw new Error(st.error || 'HTTP ' + r.status);
   }catch(e){ setDot(''); $('#state').textContent = 'Offline'; return; }
@@ -207,7 +210,8 @@ $('#pairBtn').onclick = async () => {
     const j = await r.json();
     if (!r.ok){ err.textContent = j.error || 'Request failed'; err.style.display=''; $('#pairBtn').disabled=false; return; }
     sessionId = j.sessionId;
-    try { localStorage.setItem('lk_pair_session', sessionId); } catch {}
+    sessionToken = j.token || null;
+    try { localStorage.setItem('lk_pair_session', sessionId); if (sessionToken) localStorage.setItem('lk_pair_token', sessionToken); } catch {}
     setState('connecting');
     $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····';
     $('#codeHelp').textContent='A fresh code will appear here in a few seconds…';
@@ -217,21 +221,22 @@ $('#pairBtn').onclick = async () => {
 // Fresh code for THIS session only (other sessions are untouched).
 $('#newCode').onclick = async () => {
   if (!sessionId) return;
-  try { await fetch(API('api/session/' + sessionId + '/code'), {method:'POST'}); } catch {}
+  try { await fetch(API('api/session/' + sessionId + '/code'), {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:sessionToken})});
+    if (!sessionToken) throw new Error('no token'); } catch {}
   setState('connecting');
   $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='Requesting a fresh code…';
 };
 // Logout THIS session only — owner and other users unaffected.
 $('#logoutDevice').onclick = async () => {
   if (!sessionId) return;
-  try { await fetch(API('api/session/' + sessionId + '/logout'), {method:'POST'}); } catch {}
-  try { localStorage.removeItem('lk_pair_session'); } catch {}
-  sessionId = null;
+  try { await fetch(API('api/session/' + sessionId + '/logout'), {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:sessionToken})}); } catch {}
+  try { localStorage.removeItem('lk_pair_session'); localStorage.removeItem('lk_pair_token'); } catch {}
+  sessionId = null; sessionToken = null;
   resetPairUI(); show('pair'); setState('not_connected');
 };
 $('#connectOther').onclick = () => {
-  try { localStorage.removeItem('lk_pair_session'); } catch {}
-  sessionId = null;
+  try { localStorage.removeItem('lk_pair_session'); localStorage.removeItem('lk_pair_token'); } catch {}
+  sessionId = null; sessionToken = null;
   resetPairUI(); show('pair'); setState('not_connected');
 };
 setInterval(poll, 2000); poll();
