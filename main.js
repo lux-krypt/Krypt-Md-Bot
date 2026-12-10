@@ -47,6 +47,39 @@ const {
 const { autotypingCommand, isAutotypingEnabled, handleAutotypingForMessage, handleAutotypingForCommand, showTypingAfterCommand } = require('./commands/autotyping');
 const { autoreadCommand, isAutoreadEnabled, handleAutoread } = require('./commands/autoread');
 
+// ── Command privilege model (single source of truth) ─────────────────────────
+const ADMIN_COMMANDS = ['.mute', '.unmute', '.ban', '.unban', '.promote', '.demote', '.kick', '.tagall', '.tagnotadmin', '.hidetag', '.antilink', '.antitag', '.setgdesc', '.setgname', '.setgpp', '.antileave', '.antiimage', '.antivideo', '.antisticker', '.antiaudio', '.antidemote', '.antipromote', '.antimention', '.antigroupmention', '.agm', '.autosticker', '.autos', '.asticker', '.clean', '.purge', '.pending', '.accept', '.reject', '.gperm', '.editinfo', '.memberadd', '.invitelink', '.approval', '.msghistory'];
+const DEVELOPER_COMMANDS = ['.bots', '.dbstats', '.docsave'];
+const OWNER_COMMANDS = ['.mode', '.cleartmp', '.setpp', '.clearsession', '.areact', '.pmblocker', '.autojoin', '.autoupdate', '.consolelog', '.reportnum'];
+// Commands marked '(owner)' in the category registry (menu hides them from
+// non-owners) are also privileged and gated in private-mode groups.
+const OWNER_MARKED_COMMANDS = (() => {
+    try {
+        const { CATEGORIES } = require('./lib/categories');
+        const set = new Set();
+        for (const cat of CATEGORIES) {
+            for (const c of (cat.cmds || [])) {
+                if (c.includes('(owner)')) {
+                    const bare = c.replace(/\(owner\)/g, '').trim().split(/\s+/)[0].toLowerCase();
+                    if (bare.startsWith('.')) set.add(bare);
+                }
+            }
+        }
+        return set;
+    } catch { return new Set(); }
+})();
+/** True when a command needs owner/admin/developer rights — blocked for
+ *  regular users in private-mode groups; general commands stay available. */
+function isPrivilegedCommand(userMessage) {
+    const msg = String(userMessage || '').toLowerCase();
+    const bare = msg.split(/\s+/)[0];
+    if (ADMIN_COMMANDS.some(c => msg.startsWith(c))) return true;
+    if (DEVELOPER_COMMANDS.some(c => msg.startsWith(c))) return true;
+    if (OWNER_COMMANDS.some(c => msg.startsWith(c))) return true;
+    if (OWNER_MARKED_COMMANDS.has(bare)) return true;
+    return false;
+}
+
 // Command imports
 const savestatusCommand = require('./commands/savestatus');
 const unpairCommand = require('./commands/unpair');
@@ -643,27 +676,27 @@ if (checkAFK(senderId)) {
             }
             return;
         }
-        // In private mode, only owner/sudo can run commands IN GROUPS
-        // DMs always pass through regardless of mode
-        if (!isPublic && isGroup && !isOwnerOrSudoCheck) {
+        // In private mode, only owner/sudo can run PRIVILEGED commands in
+        // groups (admin, owner, developer, and '(owner)'-marked commands).
+        // General public commands (menu, sticker, AI, fun, …) still work for
+        // everyone — they carry no special permissions. DMs always pass.
+        if (!isPublic && isGroup && !isOwnerOrSudoCheck && isPrivilegedCommand(userMessage)) {
             return;
         }
 
-        // List of admin commands
-        const adminCommands = ['.mute', '.unmute', '.ban', '.unban', '.promote', '.demote', '.kick', '.tagall', '.tagnotadmin', '.hidetag', '.antilink', '.antitag', '.setgdesc', '.setgname', '.setgpp', '.antileave', '.antiimage', '.antivideo', '.antisticker', '.antiaudio', '.antidemote', '.antipromote', '.antimention', '.antigroupmention', '.agm', '.autosticker', '.autos', '.asticker', '.clean', '.purge', '.pending', '.accept', '.reject', '.gperm', '.editinfo', '.memberadd', '.invitelink', '.approval', '.msghistory'];
+        // Admin/owner/developer lists live at module scope (ADMIN_COMMANDS,
+        // DEVELOPER_COMMANDS, OWNER_COMMANDS) so the mode gate and the
+        // per-command checks can never drift apart.
         const isAdminCommand = !userMessage.startsWith(PREFIX+'mutesticker') &&
-            adminCommands.some(cmd => userMessage.startsWith(cmd));
+            ADMIN_COMMANDS.some(cmd => userMessage.startsWith(cmd));
 
-        // List of owner commands
-        const developerCommands = ['.bots', '.dbstats', '.docsave'];
-        const isDeveloperCommand = developerCommands.some(cmd => userMessage.startsWith(cmd));
-        const ownerCommands = ['.mode', '.cleartmp', '.setpp', '.clearsession', '.areact', '.pmblocker', '.autojoin', '.autoupdate', '.consolelog', '.reportnum'];
+        const isDeveloperCommand = DEVELOPER_COMMANDS.some(cmd => userMessage.startsWith(cmd));
         // User-level preferences (.autostatus .antidelete .antiviewonce .autoreact
         // .autotyping .autoread .autorecording .autoreactstatus/.statuslike) are
         // routed through commands/userprefs.js: owner → global handler, regular
         // user → personal preference only.
         const isOwnerCommand = !isDeveloperCommand &&
-            ownerCommands.some(cmd => userMessage.startsWith(cmd));
+            OWNER_COMMANDS.some(cmd => userMessage.startsWith(cmd));
 
         let isSenderAdmin = false;
         let isBotAdmin = false;
@@ -926,7 +959,7 @@ case userMessage.startsWith(PREFIX+'pin') &&
                         ? ((data.disabledGroups || []).includes(chatId) ? '❌ disabled' : '✅ enabled')
                         : 'N/A (not a group)';
                     await sock.sendMessage(chatId, {
-                        text: `🤖 *${sessionName} MODE*\n\n🌐 Global: *${currentMode}*\n📌 Meaning: ${modeMeaning}\n👥 This group: *${grpStatus}*\n\nUsage:\n*${PREFIX}mode public* — allow everyone\n*${PREFIX}mode private* — paired owner/sudo only in groups\n*${PREFIX}mode group off* — disable bot in this group\n*${PREFIX}mode group on* — re-enable bot in this group\n*${PREFIX}mode g off/on* — short alias`,
+                        text: `🤖 *${sessionName} MODE*\n\n🌐 Global: *${currentMode}*\n📌 Meaning: ${modeMeaning}\n👥 This group: *${grpStatus}*\n\nUsage:\n*${PREFIX}mode public* — allow everyone\n*${PREFIX}mode private* — privileged commands owner/sudo-only in groups (general commands still work)\n*${PREFIX}mode group off* — disable bot in this group\n*${PREFIX}mode group on* — re-enable bot in this group\n*${PREFIX}mode g off/on* — short alias`,
                         ...channelInfo
                     }, { quoted: message });
                     return;

@@ -596,7 +596,7 @@ async function startSession(config = {}) {
         if (connection == "open") {
             // Mark session as truly connected — now safe to write SESSION_ID to $env
             sessionConnected = true;
-            writeDashboardStatus({ status: 'connected', connectedNumber: (XeonBotInc.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, ''), connectedAt: new Date().toISOString(), pairingCode: null });
+            writeDashboardStatus({ status: 'connected', connectedNumber: (XeonBotInc.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, ''), connectedName: String(XeonBotInc.user?.name || XeonBotInc.user?.verifiedName || '').trim() || null, connectedAt: new Date().toISOString(), pairingCode: null });
             // Derive the paired owner from the connected WhatsApp account when the
             // number was entered interactively or restored from an existing session.
             const connectedNumber = (XeonBotInc.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');

@@ -28,8 +28,24 @@ const { buildStickerVf } = require('../lib/stickerCanvas');
 
 const execFileAsync = promisify(execFile);
 const MAX_DURATION = 25;
+// Video-derived sound stickers: video AND its audio are trimmed to the SAME
+// duration so they stay synchronized end to end. Never truncate one stream
+// independently of the other.
+const VIDEO_STICKER_DURATION = 6;
 const MAX_STICKER_BYTES = 900 * 1024;
 const MAX_AUDIO_URL_BYTES = 30 * 1024 * 1024;
+
+/** Duration of a media file in seconds (ffprobe), or null when unknown. */
+async function getMediaDuration(file) {
+    try {
+        const { stdout } = await execFileAsync('ffprobe', [
+            '-v', 'error', '-show_entries', 'format=duration',
+            '-of', 'default=noprint_wrappers=1:nokey=1', file,
+        ]);
+        const d = parseFloat(String(stdout).trim());
+        return Number.isFinite(d) && d > 0 ? d : null;
+    } catch { return null; }
+}
 
 function unwrapMessage(raw) {
     let current = raw?.message || raw || {};
@@ -93,10 +109,12 @@ async function convertVideoToSticker(buffer) {
     const output = tempPath('.webp');
     try {
         await fsp.writeFile(input, buffer);
+        // All profiles cap at VIDEO_STICKER_DURATION — the video sticker is
+        // never longer than 6 s, so its audio must never be longer either.
         const profiles = [
-            ['15', '50', '5'],
-            ['10', '35', '5'],
-            ['8', '25', '4'],
+            ['15', '50', String(VIDEO_STICKER_DURATION)],
+            ['10', '35', String(VIDEO_STICKER_DURATION)],
+            ['8', '25', String(VIDEO_STICKER_DURATION)],
         ];
         let result;
         for (const [fps, quality, duration] of profiles) {
@@ -156,13 +174,13 @@ async function compressAnimatedWebp(buffer) {
     }
 }
 
-async function convertAudioToOpus(buffer) {
+async function convertAudioToOpus(buffer, maxDuration = MAX_DURATION) {
     const input = tempPath('.audio');
     const output = tempPath('.ogg');
     try {
         await fsp.writeFile(input, buffer);
         await runFfmpeg([
-            '-y', '-i', input, '-vn', '-map', '0:a:0', '-t', String(MAX_DURATION),
+            '-y', '-i', input, '-vn', '-map', '0:a:0', '-t', String(maxDuration),
             '-af', 'aresample=48000:async=1:first_pts=0',
             '-c:a', 'libopus', '-b:a', '64k', '-vbr', 'on', '-compression_level', '10',
             '-ar', '48000', '-ac', '1', '-application', 'audio', '-avoid_negative_ts', 'make_zero',
@@ -177,8 +195,32 @@ async function convertAudioToOpus(buffer) {
     }
 }
 
-async function convertVideoToAudio(buffer) {
-    return convertAudioToOpus(buffer);
+/** Duration of an (animated) WebP sticker, seconds — ffprobe reports no
+ *  container duration for WebP, so count frames / frame-rate instead. */
+async function probeWebpDuration(webpBuffer) {
+    const file = tempPath('.webp', 'luxkrypt-dur');
+    try {
+        await fsp.writeFile(file, webpBuffer);
+        const { stdout } = await execFileAsync('ffprobe', [
+            '-v', 'error', '-count_frames', '-select_streams', 'v:0',
+            '-show_entries', 'stream=nb_read_frames,r_frame_rate',
+            '-of', 'json', file,
+        ]);
+        const s = (JSON.parse(stdout).streams || [])[0] || {};
+        const frames = parseInt(s.nb_read_frames, 10);
+        const [num, den] = String(s.r_frame_rate || '').split('/').map(Number);
+        const fps = num && den ? num / den : null;
+        return frames && fps ? frames / fps : null;
+    } catch { return null; } finally { await fsp.unlink(file).catch(() => {}); }
+}
+
+/**
+ * Extract audio from a video as OGG/Opus, trimmed to `duration` seconds —
+ * the SAME duration as the video sticker so playback stays in sync.
+ * Pass null/undefined for external-URL audio (capped at MAX_DURATION instead).
+ */
+async function convertVideoToAudio(buffer, duration = VIDEO_STICKER_DURATION) {
+    return convertAudioToOpus(buffer, duration ?? MAX_DURATION);
 }
 
 function generateWaveform(seedBuffer, length = 64) {
@@ -278,7 +320,10 @@ async function buildStickerBuffer(rawBuffer, type) {
     }
     if (!Buffer.isBuffer(sticker) || !sticker.length) throw new Error('Could not create the WebP sticker');
     if (animated && sticker.length > MAX_STICKER_BYTES) sticker = await compressAnimatedWebp(sticker);
-    return { buffer: await addStickerExif(sticker), animated };
+    // Report the FINAL sticker duration so the audio can be trimmed to match —
+    // compression may shorten the animation and audio must follow it.
+    const duration = animated ? await probeWebpDuration(sticker) : null;
+    return { buffer: await addStickerExif(sticker), animated, duration };
 }
 
 async function sendReferenceAudioSticker(sock, chatId, message, stickerBuffer, audioBuffer, animated) {
@@ -317,7 +362,7 @@ async function toStickerVidCommand(sock, chatId, message, commandText = '') {
     const audioUrl = getAudioUrl(commandText);
     if (!target) {
         return sock.sendMessage(chatId, {
-            text: '🔊 *SOUND STICKER MAKER*\n\nReply to a video, GIF, image, or sticker.\n\n• With a video: use *.tostickervid* to attach its own audio.\n• With any media: use *.tostickervid <audio URL>* to attach MP3/audio from a URL.\n\nMaximum audio duration: 25 seconds.',
+            text: '🔊 *SOUND STICKER MAKER*\n\nReply to a video, GIF, image, or sticker.\n\n• With a video: use *.tostickervid* to attach its own audio — video and audio are trimmed to the same 6-second clip and stay in sync.\n• With any media: use *.tostickervid <audio URL>* to attach MP3/audio from a URL (up to 25 seconds).',
         }, { quoted: message });
     }
     if (target.type !== 'video' && !audioUrl) {
@@ -332,11 +377,16 @@ async function toStickerVidCommand(sock, chatId, message, commandText = '') {
         const rawMedia = await downloadTargetMedia(sock, target);
         if (!rawMedia?.length) throw new Error('Could not download the replied media');
 
-        const [{ buffer: sticker, animated }, externalAudio] = await Promise.all([
+        const [{ buffer: sticker, animated, duration }, externalAudio] = await Promise.all([
             buildStickerBuffer(rawMedia, target.type),
             audioUrl ? downloadUrlAudio(audioUrl) : Promise.resolve(null),
         ]);
-        const audio = externalAudio ? await convertAudioToOpus(externalAudio) : await convertVideoToAudio(rawMedia);
+        // Video path: trim audio to the FINAL sticker duration → A/V stay in
+        // sync and neither stream is truncated independently. Image/sticker +
+        // external URL keeps the 25 s audio cap (no video to sync with).
+        const audio = externalAudio
+            ? await convertAudioToOpus(externalAudio)
+            : await convertVideoToAudio(rawMedia, duration || VIDEO_STICKER_DURATION);
         await sendReferenceAudioSticker(sock, chatId, message, sticker, audio, animated);
         await react('✅');
     } catch (error) {

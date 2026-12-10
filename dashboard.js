@@ -145,6 +145,18 @@ function applyCors(req, res) {
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return true; }
     return false;
 }
+/**
+ * Best-effort real client IP. Behind the Cloudflare tunnel EVERY visitor
+ * shares the loopback address, so socket.remoteAddress would put all users
+ * into ONE rate-limit bucket and lock out the 3rd+ legitimate user.
+ * Trust CF-Connecting-IP (set by Cloudflare, cannot be spoofed past the edge).
+ */
+function clientIp(req) {
+    return String(req.headers['cf-connecting-ip'] ||
+        (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+        req.socket.remoteAddress || 'unknown');
+}
+
 async function handleApi(req, res, pathname, body) {
     const parsedUrl = new URL(req.url, 'http://localhost');
     if (applyCors(req, res)) return;
@@ -304,7 +316,7 @@ async function handleApi(req, res, pathname, body) {
         // PUBLIC multi-user pairing entry — creates an INDEPENDENT WhatsApp
         // session for the requesting number. Never touches the owner's bot,
         // session dir, .env or global status. Rate-limited per IP.
-        const ip = req.socket.remoteAddress || 'unknown';
+        const ip = clientIp(req);
         const now = Date.now();
         const rec = pairAttempts.get(ip) || { count: 0, first: now };
         if (now - rec.first > 60 * 60 * 1000) { rec.count = 0; rec.first = now; }
@@ -327,6 +339,12 @@ async function handleApi(req, res, pathname, body) {
         try {
             // One click = one pairing request: this session's own click flag.
             fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-click-${id}.json`), JSON.stringify({ ts: Date.now() }));
+        } catch {}
+        // Creation time — used by stale-session cleanup so an abandoned session
+        // frees its slot even while its process touches updatedAt.
+        try {
+            const stRec = userSessions.readSessionStatus(id) || {};
+            if (!stRec.startedAt) userSessions.writeSessionStatus(id, { startedAt: new Date().toISOString() });
         } catch {}
         // Fresh request window for this session's own rate-limit counter.
         try {
@@ -426,8 +444,9 @@ async function handleApi(req, res, pathname, body) {
     }
 
     if (pathname === '/api/sessions' && req.method === 'GET') {
-        // Admin overview of every user session (masked, no secrets).
-        const list = userSessions.listSessionIds().map(id => userSessions.publicSessionState(id));
+        // AUTHENTICATED ADMIN ONLY — full numbers, real profile names.
+        // The public /api/session/:id endpoint returns masked data only.
+        const list = userSessions.listSessionIds().map(id => userSessions.adminSessionState(id));
         return send(res, 200, { sessions: list, max: userSessions.MAX_USER_SESSIONS });
     }
 

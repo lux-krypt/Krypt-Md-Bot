@@ -256,10 +256,29 @@ function connectWs() {
 }
 $('#clearLogView').onclick = () => { $('#logbox').textContent = ''; };
 
+// ── paired user sessions (admin-only detail) ───────────────
+function esc(s){ const d=document.createElement('div'); d.textContent=String(s??'—'); return d.innerHTML; }
+async function loadUserSessions() {
+  try {
+    const j = await lk.api('/api/sessions');
+    const rows = (j.sessions || []).map(s => {
+      const name = s.profileName || s.pairingNumberFull || '—';
+      const num = s.connectedNumberFull || s.pairingNumberFull || '—';
+      const status = s.status === 'connected' ? '<span class="ok">Connected</span>'
+        : `<span class="faint">${esc(s.status || '—')}</span>`;
+      const last = s.connectedAt || s.startedAt || s.updatedAt || '—';
+      return `<tr><td>${esc(name)}</td><td>${esc(num)}</td><td>${esc(s.sessionId)}</td><td>${status}</td><td>${esc(last)}</td></tr>`;
+    });
+    $('#userSessionsTable').innerHTML = rows.length
+      ? `<table><thead><tr><th>Profile</th><th>Number</th><th>Session ID</th><th>Status</th><th>Last active</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+      : 'No user sessions yet.';
+  } catch { $('#userSessionsTable').innerHTML = '—'; }
+}
+
 function loadAll() {
-  loadStats(); loadErrors(); loadCommands(); loadUsers(); loadFeatures(); loadSettings();
+  loadStats(); loadErrors(); loadCommands(); loadUsers(); loadFeatures(); loadSettings(); loadUserSessions();
   if (!ws) connectWs();
-  setInterval(() => { loadStats(); loadErrors(); }, 8000);
+  setInterval(() => { loadStats(); loadErrors(); loadUserSessions(); }, 8000);
 }
 
 tryAuth().then(ok => ok ? showAdmin() : ($('#loginErr').textContent = ''));
