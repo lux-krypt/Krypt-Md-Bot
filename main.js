@@ -174,7 +174,7 @@ const textmakerCommand = require('./commands/textmaker');
 const { handleAntideleteCommand, handleMessageRevocation, storeMessage, stopDeleteHereCommand, startDeleteHereCommand } = require('./commands/antidelete');
 const { handleAntiViewOnceCommand, handleAntiViewOnce } = require('./commands/antiviewonce');
 const { handleAntiLeaveCommand, handleAntiLeave } = require('./commands/antileave');
-const { handleChannelReactCommand } = require('./commands/channelreact');
+const { handleChannelReactCommand, handleChannelReactAllCommand } = require('./commands/channelreact');
 const { handleUsersCommand } = require('./commands/users');
 const usersCommand = { handleUsersCommand };
 // User-session mode (multi-user pairing): `node index.js --user-session <id>`.
@@ -1317,6 +1317,11 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             case userMessage.startsWith(PREFIX+'channelreact'):
                 await handleChannelReactCommand(sock, chatId, message, userMessage.slice(PREFIX.length + 12).trim());
+                commandExecuted = true;
+                break;
+            // PRIMARY OWNER ONLY — apply channel follow across all opted-in sessions.
+            case userMessage === (PREFIX+'channelreactall'):
+                await handleChannelReactAllCommand(sock, chatId, message);
                 commandExecuted = true;
                 break;
             case userMessage.startsWith(PREFIX+'antiviewonce'):
