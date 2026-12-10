@@ -514,7 +514,7 @@ async function sendAudioSticker(sock, chatId, message, audioBuf, title) {
   <text x="256" y="400" text-anchor="middle" font-family="monospace" font-size="22" fill="#93b4f8">${(title || 'audio sticker').slice(0, 24)}</text>
   <text x="256" y="448" text-anchor="middle" font-family="monospace" font-size="16" fill="#64748b">audio message attached</text>
 </svg>`);
-    await sock.sendMessage(chatId, { sticker: await sharp(card).resize(512, 512).webp().toBuffer(), packname: 'Lux Krypt', author: 'Lux Krypt' }, { quoted: message });
+    await sock.sendMessage(chatId, { sticker: await sharp(card).resize(512, 512).webp().toBuffer(), packname: 'Frannzi Lux DA Techmind', author: 'Frannzi Lux DA Techmind' }, { quoted: message });
     await sock.sendMessage(chatId, { audio: audioBuf, mimetype: 'audio/mpeg', ptt: true }, { quoted: message });
 }
 

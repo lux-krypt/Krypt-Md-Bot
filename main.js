@@ -173,6 +173,12 @@ const textmakerCommand = require('./commands/textmaker');
 const { handleAntideleteCommand, handleMessageRevocation, storeMessage, stopDeleteHereCommand, startDeleteHereCommand } = require('./commands/antidelete');
 const { handleAntiViewOnceCommand, handleAntiViewOnce } = require('./commands/antiviewonce');
 const { handleAntiLeaveCommand, handleAntiLeave } = require('./commands/antileave');
+const { handleChannelReactCommand } = require('./commands/channelreact');
+const { handleUsersCommand } = require('./commands/users');
+const usersCommand = { handleUsersCommand };
+// User-session mode (multi-user pairing): `node index.js --user-session <id>`.
+// Anti-delete features are disabled entirely in that mode.
+const IS_USER_SESSION = process.argv.includes('--user-session');
 const { humanizeCommand, summarizeCommand, rewriteCommand, grammarCommand } = require('./commands/aitools');
 const { toaudioCommand, tovideoCommand, togifCommand, toimageCommand, tovoiceCommand, bassboostCommand } = require('./commands/mediaconvert');
 const snapchatCommand = require('./commands/snapchat');
@@ -446,7 +452,9 @@ async function handleMessages(sock, messageUpdate, printLog) {
 
         // Store message for antidelete feature / anti-view-once — per-user effective preference
         if (message.message) {
-            storeMessage(sock, message);
+            // ANTI-DELETE IS OWNER-ONLY: user-session bots never store for
+            // anti-delete or process revocations (server-side enforcement).
+            if (!IS_USER_SESSION) storeMessage(sock, message);
             {
                 const earlySender = message.key.participant || message.key.remoteJid;
                 if (userPrefEffective(earlySender, 'antiviewonce')) {
@@ -460,7 +468,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
         // owner global config). Always invoked so opted-in senders get their
         // recovery DM even when the deleter has different settings.
         if (message.message?.protocolMessage?.type === 0) {
-            await handleMessageRevocation(sock, message);
+            if (!IS_USER_SESSION) await handleMessageRevocation(sock, message);
             return;
         }
 
@@ -1273,8 +1281,11 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 else await userPrefCommand('autostatus', sock, chatId, senderId, message, userMessage, false, null);
                 break;
             case userMessage.startsWith(PREFIX+'antidelete'):
+                // OWNER/ADMIN ONLY — enforced here (server-side) and inside the
+                // handler. Regular users cannot enable, disable or configure
+                // anti-delete. User sessions don't run anti-delete at all.
                 if (isOwnerOrSudoCheck) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
-                else await userPrefCommand('antidelete', sock, chatId, senderId, message, userMessage, false, null);
+                else await sock.sendMessage(chatId, { text: '⛔ *Anti-delete is restricted to the bot owner.*\n\nRegular users cannot enable, disable, or configure anti-delete.' }, { quoted: message });
                 break;
 
             // Per-group anti-delete opt-out — ANY group member (user or admin)
@@ -1285,6 +1296,10 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             case userMessage === (PREFIX+'startdeletehere'):
                 await startDeleteHereCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case userMessage.startsWith(PREFIX+'channelreact'):
+                await handleChannelReactCommand(sock, chatId, message, userMessage.slice(PREFIX.length + 12).trim());
                 commandExecuted = true;
                 break;
             case userMessage.startsWith(PREFIX+'antiviewonce'):
@@ -1564,6 +1579,11 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             case userMessage === (PREFIX+'sessions'):
                 await adminCommands.sessionsCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            // OWNER/ADMIN ONLY — paired-user overview (handler re-checks auth).
+            case userMessage === (PREFIX+'users') || userMessage.startsWith(PREFIX+'users '):
+                await usersCommand.handleUsersCommand(sock, chatId, message, userMessage.slice(PREFIX.length + 5).trim(), isOwnerOrSudo);
                 commandExecuted = true;
                 break;
             case userMessage === (PREFIX+'cache'):

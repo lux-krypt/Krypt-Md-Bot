@@ -62,10 +62,19 @@ function newSession() {
     return token;
 }
 function checkAuth(req) {
+    // Cookie is preferred, but cross-origin admin UIs (e.g. the Vercel static
+    // frontend calling this API on another domain) can be blocked from sending
+    // third-party cookies by modern browsers. Fall back to the session id in
+    // the Authorization: Bearer header (stored in the admin UI's localStorage).
+    let token = null;
     const cookies = Object.fromEntries((req.headers.cookie || '').split(';').map(s => {
         const i = s.indexOf('='); return i < 0 ? ['', ''] : [s.slice(0, i).trim(), decodeURIComponent(s.slice(i + 1))];
     }).filter(p => p[0]));
-    const token = cookies.lk_session;
+    token = cookies.lk_session;
+    if (!token) {
+        const auth = req.headers.authorization || '';
+        if (auth.startsWith('Bearer ')) token = auth.slice(7).trim();
+    }
     if (!token) return false;
     const exp = sessions.get(token);
     if (!exp || exp < Date.now()) { sessions.delete(token); return false; }
@@ -139,7 +148,7 @@ function applyCors(req, res) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     }
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return true; }
@@ -169,7 +178,9 @@ async function handleApi(req, res, pathname, body) {
         const sid = newSession();
         const httpsFwd = req.headers['x-forwarded-proto'] === 'https';
         res.setHeader('Set-Cookie', `lk_session=${sid}; HttpOnly; Path=/; ${httpsFwd ? 'SameSite=None; Secure; ' : 'SameSite=Lax; '}Max-Age=${SESSION_TTL / 1000}`);
-        return send(res, 200, { ok: true });
+        // Also return the session id so the admin UI can use it as a Bearer
+        // token when the browser blocks third-party cookies cross-origin.
+        return send(res, 200, { ok: true, session: sid });
     }
     if (pathname === '/api/health') return send(res, 200, { ok: true });
 
@@ -544,7 +555,7 @@ async function handleApi(req, res, pathname, body) {
         return send(res, 200, {
             prefix: cfg.BOT_PREFIX || '.',
             botOwner: cfg.BOT_OWNER || 'Lux Krypt Md',
-            botPackname: cfg.BOT_PACKNAME || 'Lux Krypt Md',
+            botPackname: cfg.BOT_PACKNAME || 'Frannzi Lux DA Techmind',
             connectedNumber: readStatus().connectedNumber || null,
             status: readStatus().status || null,
         });

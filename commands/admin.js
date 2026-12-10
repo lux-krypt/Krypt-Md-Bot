@@ -224,7 +224,7 @@ async function configCommand(sock, chatId, message) {
         }
     } catch { /* none */ }
     // Values that are non-secret are shown; anything secret-shaped is masked.
-    const show = { prefix: (cfg.BOT_PREFIX || '.'), owner: cfg.BOT_OWNER || 'Lux Krypt Md', packname: cfg.BOT_PACKNAME || 'Lux Krypt Md' };
+    const show = { prefix: (cfg.BOT_PREFIX || '.'), owner: cfg.BOT_OWNER || 'Lux Krypt Md', packname: cfg.BOT_PACKNAME || 'Frannzi Lux DA Techmind' };
     const secrets = ['DASHBOARD_ADMIN_HASH', 'PAIRING_NUMBER', 'SESSION_ID', 'GITHUB_TOKEN', 'GIPHY_API_KEY']
         .map(k => `${k}: ${cfg[k] ? '◉ set' : '◌ empty'}`);
     return sock.sendMessage(chatId, { text: [`${BLUE} ${bold('CONFIG')}`, `╭────────────────────────╮`, `◈ prefix       ${show.prefix}`, `◈ owner        ${show.owner}`, `◈ packname     ${show.packname}`, ...secrets.map(s => `◈ ${s}`), `╰────────────────────────╯`].join('\n') }, { quoted: message });

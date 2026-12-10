@@ -6,8 +6,11 @@ function lkWsUrl() {
 }
 const lk = {
   async api(path, opts = {}) {
+    // Bearer fallback for admin sessions when third-party cookies are blocked
+    let bearer = null;
+    try { bearer = (opts.admin !== false && typeof localStorage !== 'undefined') ? localStorage.getItem('lk_admin_token') : null; } catch {}
     const r = await fetch(API(path), {
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(bearer ? { 'Authorization': 'Bearer ' + bearer } : {}) },
       credentials: 'include',
       ...opts,
       body: opts.body ? JSON.stringify(opts.body) : undefined,

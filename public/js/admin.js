@@ -36,12 +36,15 @@ $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); })
 async function doLogin() {
   $('#loginErr').textContent = '';
   try {
-    await lk.api('/api/login', { method: 'POST', body: { token: $('#pw').value } });
+    const j = await lk.api('/api/login', { method: 'POST', body: { token: $('#pw').value } });
+    // Keep the session id as a Bearer fallback: browsers that block third-party
+    // cookies won't send lk_session cross-origin (e.g. Vercel page → bot API).
+    if (j && j.session) { try { localStorage.setItem('lk_admin_token', j.session); } catch {} }
     $('#pw').value = '';
     showAdmin();
   } catch (e) { $('#loginErr').textContent = e.message; }
 }
-$('#logoutBtn').onclick = async () => { try { await lk.api('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
+$('#logoutBtn').onclick = async () => { try { localStorage.removeItem('lk_admin_token'); await lk.api('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
 
 async function showAdmin() {
   $('#loginView').style.display = 'none';

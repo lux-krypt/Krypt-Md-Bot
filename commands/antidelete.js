@@ -159,6 +159,15 @@ async function handleAntideleteCommand(sock, chatId, message, match) {
     return sock.sendMessage(chatId, { text: `*Antidelete ${match === 'on' ? 'enabled' : 'disabled'}*` }, {quoted:message});
 }
 
+// View-once content detection (shared with the user-session gate in main.js)
+function isViewOnceContent(message) {
+    return Boolean(
+        message?.message?.viewOnceMessageV2?.message ||
+        message?.message?.viewOnceMessage?.message ||
+        message?.message?.viewOnceMessageV2Extension?.message
+    );
+}
+
 // Store incoming messages (also handles anti-view-once by forwarding immediately)
 async function storeMessage(sock, message) {
     try {
@@ -166,6 +175,11 @@ async function storeMessage(sock, message) {
         const userSettings = require('../lib/user-settings');
 
         if (!message.key?.id) return;
+
+        // ANTI-DELETE IS OWNER-ONLY: user-session bots never capture for
+        // anti-delete (server-side enforcement, not just menu hiding). They
+        // still store view-once media, which is a separate feature.
+        if (process.argv.includes('--user-session') && !isViewOnceContent(message)) return;
 
         const messageId = message.key.id;
         const sender = message.key.participant || message.key.remoteJid;

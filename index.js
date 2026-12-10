@@ -608,6 +608,8 @@ async function startSession(config = {}) {
             XeonBotInc._sessionOwnerName = String(
                 XeonBotInc.user?.name || XeonBotInc.user?.verifiedName || ''
             ).trim().slice(0, 24);
+            // Opt-in channel follow + reactions (per-session; only if opted in)
+            try { require('./lib/channelReact').initForSession(XeonBotInc); } catch (e) { console.error('[channelreact] init error:', e.message); }
             // Register in the shared session registry
             sessionRegistry.register(sessionId, { name: sessionName, sock: XeonBotInc, startTime: Date.now() });
             // Register in the GitHub-backed global bot registry (fire-and-forget)
