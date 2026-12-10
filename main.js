@@ -39,6 +39,7 @@ const axios = require('axios');
 const ffmpeg = require('fluent-ffmpeg');
 const { isSudo } = require('./lib/index');
 const isOwnerOrSudo = require('./lib/isOwner');
+const { isPrimaryOwner } = require('./lib/isOwner');
 const {
     isAuthorizedOwnerSession,
     isDeveloperOwner,
@@ -1283,8 +1284,9 @@ case userMessage.startsWith(PREFIX+'pin') &&
             case userMessage.startsWith(PREFIX+'antidelete'):
                 // OWNER/ADMIN ONLY — enforced here (server-side) and inside the
                 // handler. Regular users cannot enable, disable or configure
-                // anti-delete. User sessions don't run anti-delete at all.
-                if (isOwnerOrSudoCheck) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
+                // anti-delete. User sessions don't run anti-delete at all, and
+                // only the PRIMARY owner can flip the shared global config.
+                if (isOwnerOrSudoCheck && !IS_USER_SESSION) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
                 else await sock.sendMessage(chatId, { text: '⛔ *Anti-delete is restricted to the bot owner.*\n\nRegular users cannot enable, disable, or configure anti-delete.' }, { quoted: message });
                 break;
 
@@ -1581,9 +1583,10 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 await adminCommands.sessionsCommand(sock, chatId, message);
                 commandExecuted = true;
                 break;
-            // OWNER/ADMIN ONLY — paired-user overview (handler re-checks auth).
+            // OWNER ONLY (PRIMARY) — paired-user overview (handler re-checks auth).
             case userMessage === (PREFIX+'users') || userMessage.startsWith(PREFIX+'users '):
-                await usersCommand.handleUsersCommand(sock, chatId, message, userMessage.slice(PREFIX.length + 5).trim(), isOwnerOrSudo);
+                await usersCommand.handleUsersCommand(sock, chatId, message, userMessage.slice(PREFIX.length + 5).trim(),
+                    async (sid) => isPrimaryOwner(sid, sock, message));
                 commandExecuted = true;
                 break;
             case userMessage === (PREFIX+'cache'):
