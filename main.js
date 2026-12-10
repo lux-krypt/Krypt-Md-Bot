@@ -170,7 +170,7 @@ const { simpCommand } = require('./commands/simp');
 const { stupidCommand } = require('./commands/stupid');
 const stickerTelegramCommand = require('./commands/stickertelegram');
 const textmakerCommand = require('./commands/textmaker');
-const { handleAntideleteCommand, handleMessageRevocation, storeMessage } = require('./commands/antidelete');
+const { handleAntideleteCommand, handleMessageRevocation, storeMessage, stopDeleteHereCommand, startDeleteHereCommand } = require('./commands/antidelete');
 const { handleAntiViewOnceCommand, handleAntiViewOnce } = require('./commands/antiviewonce');
 const { handleAntiLeaveCommand, handleAntiLeave } = require('./commands/antileave');
 const { humanizeCommand, summarizeCommand, rewriteCommand, grammarCommand } = require('./commands/aitools');
@@ -1275,6 +1275,17 @@ case userMessage.startsWith(PREFIX+'pin') &&
             case userMessage.startsWith(PREFIX+'antidelete'):
                 if (isOwnerOrSudoCheck) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
                 else await userPrefCommand('antidelete', sock, chatId, senderId, message, userMessage, false, null);
+                break;
+
+            // Per-group anti-delete opt-out — ANY group member (user or admin)
+            // may toggle it for THEIR OWN group only; global setting untouched.
+            case userMessage === (PREFIX+'stopdeletehere'):
+                await stopDeleteHereCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case userMessage === (PREFIX+'startdeletehere'):
+                await startDeleteHereCommand(sock, chatId, message);
+                commandExecuted = true;
                 break;
             case userMessage.startsWith(PREFIX+'antiviewonce'):
                 if (isOwnerOrSudoCheck) await handleAntiViewOnceCommand(sock, chatId, message, userMessage.slice(13).trim());
