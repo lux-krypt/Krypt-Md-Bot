@@ -7,6 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const webp = require('node-webpmux');
 const settings = require('../settings');
+const { buildStickerVf } = require('../lib/stickerCanvas');
 
 const MAX_STICKER_BYTES = 900 * 1024;
 
@@ -76,24 +77,22 @@ function isAnimatedWebp(buffer) {
  *   single frame if the animated encode fails or stays oversized.
  */
 async function convertToWebp(inputFile, animated) {
-    const common = [
-        '-i', inputFile,
-        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1'
-    ];
+    // Fill the 512×512 canvas: alpha-aware trim + cover-scale + center-crop + pad
+    const vf = await buildStickerVf(inputFile);
     if (animated) {
         // Progressive profiles: try higher quality first, shrink until it fits.
         const profiles = [
-            ['-t', '6', '-r', '15', '-q:v', '60'],
-            ['-t', '5', '-r', '12', '-q:v', '45'],
-            ['-t', '4', '-r', '10', '-q:v', '35'],
-            ['-t', '3', '-r', '8', '-q:v', '25'],
+            { duration: '6', fps: '15', quality: '60' },
+            { duration: '5', fps: '12', quality: '45' },
+            { duration: '4', fps: '10', quality: '35' },
+            { duration: '3', fps: '8', quality: '25' },
         ];
-        for (const [t, r, q] of profiles) {
+        for (const { duration, fps, quality } of profiles) {
             try {
                 const out = await runFfmpegArgs([
-                    ...common, t, '-an', '-c:v', 'libwebp', r,
-                    '-q:v', q, '-compression_level', '6', '-loop', '0',
-                    '-vsync', '0', '-f', 'webp', 'pipe:1'
+                    '-i', inputFile, '-vf', vf, '-t', duration, '-an', '-c:v', 'libwebp', '-r', fps,
+                    '-q:v', quality, '-compression_level', '6',
+                    '-loop', '0', '-f', 'webp', 'pipe:1'
                 ]);
                 if (out.length && out.length <= MAX_STICKER_BYTES) return out;
                 if (out.length) {
@@ -108,19 +107,31 @@ async function convertToWebp(inputFile, animated) {
             try {
                 const out = await runFfmpegArgs([
                     '-i', inputFile,
-                    '-vf', 'scale=384:384:force_original_aspect_ratio=decrease,fps=10,pad=384:384:-1:-1:color=#00000000,setsar=1',
+                    '-vf', await buildStickerVf(inputFile, { content: 384 }),
                     '-t', '3', '-an', '-c:v', 'libwebp', '-q:v', '25', '-compression_level', '6',
-                    '-loop', '0', '-vsync', '0', '-f', 'webp', 'pipe:1'
+                    '-loop', '0', '-f', 'webp', 'pipe:1'
                 ]);
                 if (out.length && out.length <= MAX_STICKER_BYTES) return out;
             } catch (err) {
                 console.error('[sticker] animated downscale failed:', err.message);
             }
         }
-        console.error('[sticker] animated encode did not fit; falling back to single frame');
+        console.error('[sticker] animated encode did not fit; trying minimum quality');
+        try {
+            const out = await runFfmpegArgs([
+                '-i', inputFile,
+                '-vf', await buildStickerVf(inputFile, { content: 256 }),
+                '-t', '2', '-an', '-c:v', 'libwebp', '-r', '6', '-q:v', '15', '-compression_level', '6',
+                '-loop', '0', '-f', 'webp', 'pipe:1'
+            ]);
+            if (out.length && out.length <= MAX_STICKER_BYTES) return out;
+        } catch (err) {
+            console.error('[sticker] minimum-quality animated encode failed:', err.message);
+        }
+        console.error('[sticker] falling back to single frame');
     }
     return runFfmpegArgs([
-        ...common, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0',
+        '-i', inputFile, '-vf', vf, '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '0',
         '-q:v', '75', '-compression_level', '6', '-f', 'webp', 'pipe:1'
     ]);
 }
@@ -223,3 +234,4 @@ async function stickerCommand(sock, chatId, message) {
 }
 
 module.exports = stickerCommand;
+module.exports.convertToWebp = convertToWebp;

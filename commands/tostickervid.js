@@ -24,6 +24,7 @@ const {
 const webp = require('node-webpmux');
 
 const settings = require('../settings');
+const { buildStickerVf } = require('../lib/stickerCanvas');
 
 const execFileAsync = promisify(execFile);
 const MAX_DURATION = 25;
@@ -101,9 +102,9 @@ async function convertVideoToSticker(buffer) {
         for (const [fps, quality, duration] of profiles) {
             await runFfmpeg([
                 '-y', '-i', input, '-t', duration,
-                '-vf', `scale=512:512:force_original_aspect_ratio=decrease,fps=${fps},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1`,
+                '-vf', `${await buildStickerVf(input)},fps=${fps}`,
                 '-an', '-c:v', 'libwebp', '-q:v', quality, '-compression_level', '6',
-                '-loop', '0', '-vsync', '0', output,
+                '-loop', '0', output,
             ]);
             result = await fsp.readFile(output);
             if (result.length <= MAX_STICKER_BYTES) break;
@@ -123,7 +124,7 @@ async function convertImageToSticker(buffer) {
         await fsp.writeFile(input, buffer);
         await runFfmpeg([
             '-y', '-i', input,
-            '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1',
+            '-vf', await buildStickerVf(input),
             '-an', '-c:v', 'libwebp', '-q:v', '82', output,
         ]);
         return await fsp.readFile(output);
@@ -141,8 +142,8 @@ async function compressAnimatedWebp(buffer) {
         await fsp.writeFile(input, buffer);
         await runFfmpeg([
             '-y', '-i', input,
-            '-vf', 'scale=384:384:force_original_aspect_ratio=decrease,fps=10,pad=384:384:-1:-1:color=#00000000',
-            '-c:v', 'libwebp', '-loop', '0', '-t', '3', '-q:v', '40', '-an', '-vsync', '0', output,
+            '-vf', `${await buildStickerVf(input, { content: 384 })},fps=10`,
+            '-c:v', 'libwebp', '-loop', '0', '-t', '3', '-q:v', '40', '-an', output,
         ]);
         const result = await fsp.readFile(output);
         return result.length ? result : buffer;
