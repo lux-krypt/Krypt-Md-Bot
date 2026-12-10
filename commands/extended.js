@@ -196,41 +196,159 @@ function isPrivateUrl(u) {
     } catch { return true; }
 }
 
-async function fetchCommand(sock, chatId, message, userMessage) {
+// ── SSRF guard: block localhost, private ranges, link-local/metadata, and
+// hosts that RESOLVE to private addresses (DNS-rebinding + redirect safe).
+const dns = require('dns').promises;
+const net = require('net');
+
+function isPrivateIp(ip) {
+    if (net.isIPv6(ip)) {
+        const v6 = ip.toLowerCase();
+        if (v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd')) return true; // loopback/IPv4-mapped? handled below/ULA
+        if (v6.startsWith('fe80')) return true; // link-local
+        const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
+        if (v4) return isPrivateIp(v4[1]);
+        return false;
+    }
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(p => Number.isNaN(p))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;                    // this-host, private, loopback
+    if (a === 169 && b === 254) return true;                              // link-local (incl. 169.254.169.254 metadata)
+    if (a === 172 && b >= 16 && b <= 31) return true;                     // private
+    if (a === 192 && b === 168) return true;                              // private
+    if (a === 100 && b >= 64 && b <= 127) return true;                    // CGNAT
+    if (a === 192 && b === 0 && parts[2] === 2) return true;              // TEST-NET
+    if (a === 198 && (b === 18 || b === 19)) return true;                 // benchmark
+    if (a >= 224) return true;                                            // multicast/reserved
+    return false;
+}
+
+async function assertPublicUrl(urlStr) {
+    let u;
+    try { u = new URL(urlStr); } catch { throw new Error('Invalid URL'); }
+    if (!/^https?:$/.test(u.protocol)) throw new Error('Only http/https URLs are allowed');
+    const host = u.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')
+        || host.endsWith('.internal') || host.endsWith('.home.arpa') || net.isIP(host) && isPrivateIp(host)) {
+        throw new Error('Private/internal addresses are not allowed');
+    }
+    let addrs = [];
+    try { addrs = await dns.lookup(host, { all: true, verbatim: true }); }
+    catch { throw new Error('Could not resolve host'); }
+    if (!addrs.length || addrs.some(a => isPrivateIp(a.address))) {
+        throw new Error('Host resolves to a private/internal address');
+    }
+    return u;
+}
+
+/**
+ * Fetch with manual redirect following — EVERY hop is re-validated against
+ * the SSRF guard (a public URL must not redirect into localhost/metadata).
+ */
+async function safeFetch(urlStr, { timeoutMs = 25000, maxRedirects = 5 } = {}) {
+    let current = urlStr;
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+        await assertPublicUrl(current);
+        const res = await fetch(current, {
+            redirect: 'manual',
+            signal: AbortSignal.timeout(timeoutMs),
+            headers: { 'user-agent': 'LuxKryptMd/1.0 (+https://luxkrypt.name.ng)' },
+        });
+        if ([301, 302, 303, 307, 308].includes(res.status)) {
+            const loc = res.headers.get('location');
+            await res.body?.cancel?.();
+            if (!loc) throw new Error(`Redirect ${res.status} without Location header`);
+            if (hop === maxRedirects) throw new Error('Too many redirects');
+            current = new URL(loc, current).toString();
+            continue;
+        }
+        return res;
+    }
+    throw new Error('Too many redirects');
+}
+
+const FETCH_TEXT_LIMIT = 12 * 1024;   // body preview cap
+const FETCH_MEDIA_LIMIT = 15 * 1024 * 1024; // sendable media cap (WhatsApp-safe)
+
+function htmlToReadable(html) {
+    return html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+        .replace(/\s+/g, ' ').trim();
+}
+
+function fetchCommand2(sock, chatId, message, userMessage) {
     const url = userMessage.slice((PREFIX + 'fetch').length).trim();
     if (!url) return say(sock, chatId, message,
-        `⌘ Usage: *${PREFIX}fetch <url>*\nSafe GET only. Private/internal addresses are blocked.`);
+        `⌘ Usage: *${PREFIX}fetch <url>*\nDetects the type: website → readable text, API → formatted JSON, image/audio/video → sent as media. Private/internal addresses are blocked.`);
     if (!/^https?:\/\//i.test(url)) return say(sock, chatId, message, `⚠ URL must start with http:// or https://`);
-    if (isPrivateUrl(url)) return say(sock, chatId, message, `⛔ Private/internal network addresses are not allowed.`);
-    const t0 = Date.now();
-    try {
-        const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20000), headers: { 'user-agent': 'LuxKryptMd/1.0' } });
-        const ms = Date.now() - t0;
-        const ct = res.headers.get('content-type') || 'unknown';
-        const buf = Buffer.from(await res.arrayBuffer());
-        const size = buf.length;
-        const lines = [
-            `⌬ *FETCH RESULT*`,
-            `┃ Status   : ${res.status} ${res.statusText}`,
-            `┃ Time     : ${ms} ms`,
-            `┃ Type     : ${ct}`,
-            `┃ Size     : ${size > 1024 ? (size / 1024).toFixed(1) + ' KB' : size + ' B'}`,
-            `┃ Final URL: ${res.url !== url ? res.url : '(no redirect)'}`,
-            `┃ Server   : ${res.headers.get('server') || '—'}`,
-            `┃ Cache    : ${res.headers.get('cache-control') || '—'}`,
-        ];
-        if (/json/i.test(ct) && size < 20000) {
-            try { lines.push('', '📄 *JSON body:*', '```' + JSON.stringify(JSON.parse(buf.toString('utf8')), null, 1).slice(0, 2500) + '```'); }
-            catch { lines.push('', '(body is not valid JSON)'); }
-        } else if (/text|html|xml/i.test(ct) && size < 12000) {
-            lines.push('', '📄 *Body preview:*', '```' + buf.toString('utf8').replace(/```/g, '`​`​`').slice(0, 1200) + '```');
-        } else {
-            lines.push('', `(binary or large body — ${size} bytes, not shown)`);
+
+    (async () => {
+        const t0 = Date.now();
+        let res;
+        try { res = await safeFetch(url); }
+        catch (e) {
+            return say(sock, chatId, message, `⛔ Fetch blocked or failed.\n${e.message}`);
         }
-        await say(sock, chatId, message, lines.join('\n'));
-    } catch (e) {
-        await say(sock, chatId, message, `⚠ Fetch failed after ${Date.now() - t0} ms.\nError: ${e.message}`);
-    }
+        const ms = Date.now() - t0;
+        const ct = (res.headers.get('content-type') || 'unknown').toLowerCase();
+        const declaredLen = parseInt(res.headers.get('content-length') || '0', 10);
+        if (declaredLen > FETCH_MEDIA_LIMIT && /^(image|audio|video)\//.test(ct)) {
+            await res.body?.cancel?.();
+            return say(sock, chatId, message, `⚠ Media is ${(declaredLen / 1024 / 1024).toFixed(1)} MB — above the ${(FETCH_MEDIA_LIMIT / 1024 / 1024).toFixed(0)} MB WhatsApp send limit.`);
+        }
+        const buf = Buffer.from(await res.arrayBuffer()); // hard cap via arrayBuffer on our own read below
+        if (buf.length > FETCH_MEDIA_LIMIT + 1024 * 1024) {
+            return say(sock, chatId, message, `⚠ Response is ${(buf.length / 1024 / 1024).toFixed(1)} MB — too large to fetch.`);
+        }
+        const size = buf.length;
+        const meta = `⌬ *FETCH RESULT*\n┃ Status   : ${res.status} ${res.statusText}\n┃ Time     : ${ms} ms\n┃ Type     : ${ct}\n┃ Size     : ${size > 1024 ? (size / 1024).toFixed(1) + ' KB' : size + ' B'}\n┃ Final URL: ${res.url && res.url !== url ? res.url : '(no redirect)'}`;
+
+        // IMAGE → send the actual image
+        if (/^image\//.test(ct)) {
+            if (size > FETCH_MEDIA_LIMIT) return say(sock, chatId, message, `${meta}\n⚠ Image too large to send.`);
+            await sock.sendMessage(chatId, { image: buf, caption: meta }, { quoted: message });
+            return;
+        }
+        // AUDIO / VIDEO → send the actual media
+        if (/^(audio|video)\//.test(ct)) {
+            if (size > 16 * 1024 * 1024) return say(sock, chatId, message, `${meta}\n⚠ Media exceeds the 16 MB WhatsApp send limit.`);
+            const isAudio = ct.startsWith('audio/');
+            const payload = isAudio
+                ? { audio: buf, mimetype: ct, ptt: false }
+                : { video: buf, mimetype: ct };
+            await sock.sendMessage(chatId, { ...payload, caption: meta }, { quoted: message });
+            return;
+        }
+        // DOCUMENT (pdf, apk, zip, …) → send as document when within limits
+        if (/^(application\/(pdf|zip|x-android|octet-stream))/.test(ct) && size <= FETCH_MEDIA_LIMIT && res.status === 200) {
+            const name = decodeURIComponent(new URL(res.url || url).pathname.split('/').pop() || 'file');
+            await sock.sendMessage(chatId, { document: buf, fileName: name || 'file', mimetype: ct }, { quoted: message });
+            return;
+        }
+        // JSON → formatted response (API endpoints included)
+        if (/json/i.test(ct) || /^\s*[[{]/.test(buf.toString('utf8', 0, 64))) {
+            let pretty = null;
+            try { pretty = JSON.stringify(JSON.parse(buf.toString('utf8')), null, 1); } catch {}
+            return say(sock, chatId, message, `${meta}\n\n📄 *JSON response:*\n\`\`\`${(pretty || '(body is not valid JSON)').slice(0, 3000)}\`\`\``);
+        }
+        // TEXT/HTML → readable content
+        if (/text|html|xml/i.test(ct)) {
+            const raw = buf.toString('utf8');
+            const readable = /html/i.test(ct) ? htmlToReadable(raw) : raw.replace(/```/g, '`​`​`');
+            const preview = readable.slice(0, FETCH_TEXT_LIMIT);
+            return say(sock, chatId, message, `${meta}\n\n📄 *${/html/i.test(ct) ? 'Page content' : 'Body'}:*\n${preview}${readable.length > FETCH_TEXT_LIMIT ? '\n…(truncated)' : ''}`);
+        }
+        return say(sock, chatId, message, `${meta}\n(binary body — not displayed)`);
+    })().catch(e => say(sock, chatId, message, `⚠ Fetch failed.\nError: ${e.message}`));
+}
+
+async function fetchCommand(sock, chatId, message, userMessage) {
+    return fetchCommand2(sock, chatId, message, userMessage);
 }
 
 async function expandurlCommand(sock, chatId, message, userMessage) {

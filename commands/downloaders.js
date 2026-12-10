@@ -1,11 +1,14 @@
 'use strict';
 /**
- * downloaders.js — Platform-specific media downloaders
- * All media is buffered before sending to avoid expiring download URLs.
+ * downloaders.js — Platform-specific media downloaders.
+ * Backed by the KRYPT MEDIA API (lib/kryptMedia.js) — contract verified live
+ * against https://krypt-media-api.onrender.com (no key needed).
+ * All media is buffered before sending because download URLs are single-use.
+ *
+ * Supported platforms (server-validated): YouTube, TikTok, Facebook,
+ * Instagram, X/Twitter, Snapchat, Reddit, Pinterest, Vimeo, Dailymotion.
  */
-
-const axios = require('axios');
-const { get } = require('../lib/gifted');
+const { downloadBest, isSupportedUrl, API_BASE } = require('../lib/kryptMedia');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -18,11 +21,110 @@ function extractArg(message) {
 
 function isUrl(s) { return /^https?:\/\//i.test(s); }
 
+/** Single shared pipeline: validate → download via API → send as video. */
+async function downloadAndSend(sock, chatId, message, url, platformLabel, { preferAudio = false } = {}) {
+    if (!url || !isUrl(url)) {
+        return sock.sendMessage(chatId, {
+            text: `⚠ Usage: reply with a ${platformLabel} link.\nExample: .${(platformLabel.split(' ')[0] || 'dl').toLowerCase()} <url>`,
+        }, { quoted: message });
+    }
+    if (!isSupportedUrl(url)) {
+        return sock.sendMessage(chatId, {
+            text: `❌ That link is not a supported ${platformLabel} URL.\nSupported: YouTube, TikTok, Facebook, Instagram, X/Twitter, Snapchat, Reddit, Pinterest, Vimeo, Dailymotion.`,
+        }, { quoted: message });
+    }
+    try {
+        await sock.sendMessage(chatId, { text: `⏳ _Downloading ${platformLabel} media… this can take up to a couple of minutes._` }, { quoted: message });
+        const { buffer, info } = await downloadBest(url, { preferAudio });
+        if (!buffer || !buffer.length) throw new Error('API returned an empty file');
+        // 16 MB is the safe WhatsApp bot media limit; larger files fail to send.
+        if (buffer.length > 16 * 1024 * 1024) {
+            return sock.sendMessage(chatId, {
+                text: `⚠ Downloaded media is ${(buffer.length / 1024 / 1024).toFixed(1)} MB — too large for WhatsApp bot sending (16 MB limit). Try a lower quality link.`,
+            }, { quoted: message });
+        }
+        const caption = `${platformLabel === 'Twitter/X' ? '🐦' : '⬇️'} *${info.platformLabel || platformLabel}*\n${info.title || ''}\n\n_Lux Krypt Md_ ⚡`;
+        if (preferAudio || (buffer.length && info.formatId && /mp3|audio/i.test(info.formatId))) {
+            await sock.sendMessage(chatId, {
+                audio: buffer, mimetype: 'audio/mpeg', ptt: false,
+            }, { quoted: message });
+        } else {
+            await sock.sendMessage(chatId, {
+                video: buffer, mimetype: 'video/mp4', caption,
+            }, { quoted: message });
+        }
+    } catch (err) {
+        const why = err && err.code === 'EXTRACTION_FAILED'
+            ? 'The media API could not extract this link (both upstream providers failed). Try again later.'
+            : err && err.code === 'UNSUPPORTED_PLATFORM'
+                ? 'This platform is not supported by the media API.'
+                : err && err.message ? err.message : 'Unknown error.';
+        await sock.sendMessage(chatId, {
+            text: `❌ Could not download from *${platformLabel}*.\n${why}`,
+        }, { quoted: message });
+    }
+}
+
+// ─── .twitter / .twdl ────────────────────────────────────────────────────────
+async function twitterDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Twitter/X');
+}
+
+// ─── .igdl — Instagram ───────────────────────────────────────────────────────
+async function igdlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Instagram');
+}
+
+// ─── .pinterestdl / .pintdl / .pdl ───────────────────────────────────────────
+async function pinterestDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Pinterest');
+}
+
+// ─── .fbdl — Facebook ────────────────────────────────────────────────────────
+async function facebookDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Facebook');
+}
+
+// ─── .snapdl — Snapchat ──────────────────────────────────────────────────────
+async function snapchatDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Snapchat');
+}
+
+// ─── .redditdl — Reddit ──────────────────────────────────────────────────────
+async function redditDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Reddit');
+}
+
+// ─── .vimeodl — Vimeo ────────────────────────────────────────────────────────
+async function vimeoDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Vimeo');
+}
+
+// ─── .dailymotion — Dailymotion ──────────────────────────────────────────────
+async function dailymotionDlCommand(sock, chatId, message) {
+    return downloadAndSend(sock, chatId, message, extractArg(message), 'Dailymotion');
+}
+
+// ─── .aio — All-in-one downloader (any supported platform) ───────────────────
+async function aioCommand(sock, chatId, message) {
+    const url = extractArg(message);
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
+        text: '⬇️ Usage: .aio <media URL>\nSupported: YouTube, TikTok, Facebook, Instagram, X/Twitter, Snapchat, Reddit, Pinterest, Vimeo, Dailymotion.',
+    }, { quoted: message });
+    return downloadAndSend(sock, chatId, message, url, 'Media');
+}
+
+// ─── Legacy single-platform commands NOT covered by the media API ────────────
+// (douyin, snackvideo, soundcloud, mediafire, gdrive, videy, webdl) keep their
+// own providers unchanged — the media API does not support these platforms.
+
+const axios = require('axios');
+const { get } = require('../lib/gifted');
+
 function pickUrl(result) {
     if (!result) return null;
     if (typeof result === 'string' && result.startsWith('http')) return result;
-    const fields = ['download_url', 'url', 'media', 'video', 'audio',
-                    'hd', 'sd', 'link', 'mp4', 'mp3'];
+    const fields = ['download_url', 'url', 'media', 'video', 'audio', 'hd', 'sd', 'link', 'mp4', 'mp3'];
     for (const f of fields) {
         if (typeof result[f] === 'string' && result[f].startsWith('http')) return result[f];
     }
@@ -36,13 +138,10 @@ function pickUrl(result) {
     return null;
 }
 
-/** Download URL → Buffer so WhatsApp never fetches an expiring link */
 async function toBuffer(url, timeout = 90000) {
     const res = await axios.get(url, {
-        responseType: 'arraybuffer',
-        timeout,
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
+        responseType: 'arraybuffer', timeout,
+        maxContentLength: Infinity, maxBodyLength: Infinity,
         headers: { 'User-Agent': 'Mozilla/5.0' },
     });
     return Buffer.from(res.data);
@@ -54,193 +153,46 @@ async function sendErr(sock, chatId, message, platform) {
     }, { quoted: message });
 }
 
-// ─── .twitter / .twdl ────────────────────────────────────────────────────────
-
-async function twitterDlCommand(sock, chatId, message) {
-    const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🐦 Usage: .twitter <tweet URL>\nExample: .twitter https://x.com/user/status/123456789',
-    }, { quoted: message });
-
-    try {
-        await sock.sendMessage(chatId, { text: '🐦 _Downloading Twitter/X video…_' }, { quoted: message });
-        const data = await get('/download/twitterdlv2', { url });
-        const dl   = pickUrl(data?.result);
-        if (!dl) throw new Error('no url');
-        const buf = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            video: buf, mimetype: 'video/mp4',
-            caption: `🐦 *Twitter / X*\n${data?.result?.title || ''}\n\n_Lux Krypt Md_ ⚡`,
-        }, { quoted: message });
-    } catch { await sendErr(sock, chatId, message, 'Twitter/X'); }
-}
-
-// ─── .igdl — Instagram (GiftedTech fallback) ─────────────────────────────────
-
-async function igdlCommand(sock, chatId, message) {
-    const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '📸 Usage: .igdl <Instagram post/reel URL>',
-    }, { quoted: message });
-
-    try {
-        await sock.sendMessage(chatId, { text: '📸 _Downloading Instagram media…_' }, { quoted: message });
-        const data = await get('/download/instadlv2', { url });
-        const dl   = pickUrl(data?.result);
-        if (!dl) throw new Error('no url');
-
-        const buf     = await toBuffer(dl);
-        const isVideo = /\.(mp4|webm|mov)/i.test(dl) || data?.result?.type === 'video';
-        if (isVideo) {
-            await sock.sendMessage(chatId, {
-                video: buf, mimetype: 'video/mp4',
-                caption: `📸 *Instagram*\n\n_Lux Krypt Md_ ⚡`,
-            }, { quoted: message });
-        } else {
-            await sock.sendMessage(chatId, {
-                image: buf, caption: `📸 *Instagram*\n\n_Lux Krypt Md_ ⚡`,
-            }, { quoted: message });
-        }
-    } catch { await sendErr(sock, chatId, message, 'Instagram'); }
-}
-
-// ─── .pinterestdl / .pintdl / .pdl ───────────────────────────────────────────
-
-function isPinterestUrl(u) {
-    return /pinterest\.(com|co\.\w+|[a-z]{2,3})\/pin\//i.test(u) || /pin\.it\//i.test(u);
-}
-
-async function pinterestDlCommand(sock, chatId, message) {
-    const url = extractArg(message);
-    if (!url) return sock.sendMessage(chatId, {
-        text: '📌 *PINTEREST DOWNLOADER*\n\n' +
-              'Usage: *.pinterestdl <Pinterest URL>*\n\n' +
-              'Examples:\n' +
-              '• .pinterestdl https://pin.it/xxxxxx\n' +
-              '• .pinterestdl https://www.pinterest.com/pin/123456/\n\n' +
-              '_Supports images & videos_ ⚡',
-    }, { quoted: message });
-
-    if (!isPinterestUrl(url)) return sock.sendMessage(chatId, {
-        text: '❌ Please send a valid Pinterest URL.\n\nExamples:\n• https://pin.it/xxxxxx\n• https://www.pinterest.com/pin/123456/',
-    }, { quoted: message });
-
-    try {
-        await sock.sendMessage(chatId, { text: '📌 _Fetching Pinterest media…_' }, { quoted: message });
-
-        const apiRes = await axios.get('https://api.nexray.eu.cc/downloader/pinterest', {
-            params: { url },
-            timeout: 30000,
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-        });
-
-        const pinData = apiRes.data?.result;
-        if (!apiRes.data?.status || !pinData) throw new Error('No data returned from API');
-
-        const isVideo = !!pinData.video;
-        const mediaUrl = pinData.video || pinData.image || pinData.url;
-        if (!mediaUrl) throw new Error('No media URL in API response');
-
-        const buf = await axios.get(mediaUrl, {
-            responseType: 'arraybuffer',
-            timeout: 120000,
-            maxContentLength: 100 * 1024 * 1024,
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                'Referer': 'https://www.pinterest.com/',
-            },
-        }).then(r => Buffer.from(r.data));
-
-        const title  = pinData.title  || '';
-        const author = pinData.author || '';
-        const caption = `📌 *Pinterest*${title ? `\n${title}` : ''}${author ? `\n👤 ${author}` : ''}\n\n_Lux Krypt Md_ ⚡`;
-
-        if (isVideo) {
-            await sock.sendMessage(chatId, {
-                video: buf, mimetype: 'video/mp4', caption,
-            }, { quoted: message });
-        } else {
-            await sock.sendMessage(chatId, { image: buf, caption }, { quoted: message });
-        }
-    } catch (e) {
-        console.error('[pinterestdl]', e.message);
-        await sock.sendMessage(chatId, {
-            text: `❌ Failed to download Pinterest media.\n\n_${e.message}_\n\nMake sure you send a valid Pinterest pin URL.`,
-        }, { quoted: message });
-    }
-}
-
-// ─── .douyin ──────────────────────────────────────────────────────────────────
-
 async function douyinCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🎵 Usage: .douyin <Douyin URL>',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '🎵 Usage: .douyin <Douyin URL>' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '🎵 _Downloading Douyin video…_' }, { quoted: message });
         const data = await get('/download/tiktokdlv2', { url });
         const dl   = pickUrl(data?.result) || data?.result?.nowatermark || data?.result?.video_url_nwm;
         if (!dl) throw new Error('no url');
         const buf = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            video: buf, mimetype: 'video/mp4',
-            caption: `🎵 *Douyin*\n${data?.result?.title || ''}\n\n_Lux Krypt Md_ ⚡`,
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { video: buf, mimetype: 'video/mp4', caption: `🎵 *Douyin*\n${data?.result?.title || ''}\n\n_Lux Krypt Md_ ⚡` }, { quoted: message });
     } catch { await sendErr(sock, chatId, message, 'Douyin'); }
 }
 
-// ─── .snackvideo ──────────────────────────────────────────────────────────────
-
 async function snackVideoCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🍿 Usage: .snackvideo <SnackVideo URL>',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '🍿 Usage: .snackvideo <SnackVideo URL>' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '🍿 _Downloading SnackVideo…_' }, { quoted: message });
-
         let dl = null, title = '';
-
-        // Method 1 — nexray API (returns proper download_url)
         try {
             const { data } = await axios.get('https://api.nexray.eu.cc/downloader/snackvideo', {
-                params: { url }, timeout: 30000,
-                headers: { 'User-Agent': 'Mozilla/5.0' },
+                params: { url }, timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0' },
             });
-            if (data?.status && data?.result?.download_url) {
-                dl    = data.result.download_url;
-                title = data.result.title || '';
-            }
+            if (data?.status && data?.result?.download_url) { dl = data.result.download_url; title = data.result.title || ''; }
         } catch { /* fallthrough */ }
-
-        // Method 2 — GiftedTech snackdl fallback
         if (!dl) {
             const data = await get('/download/snackdl', { url });
             const media = data?.result?.media;
-            dl    = (media && media !== '' ? media : null) || pickUrl(data?.result);
+            dl = (media && media !== '' ? media : null) || pickUrl(data?.result);
             title = data?.result?.title || title;
         }
-
         if (!dl) throw new Error('no url');
         const buf = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            video: buf, mimetype: 'video/mp4',
-            caption: `🍿 *SnackVideo*${title ? `\n${title}` : ''}\n\n_Lux Krypt Md_ ⚡`,
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { video: buf, mimetype: 'video/mp4', caption: `🍿 *SnackVideo*${title ? `\n${title}` : ''}\n\n_Lux Krypt Md_ ⚡` }, { quoted: message });
     } catch { await sendErr(sock, chatId, message, 'SnackVideo'); }
 }
 
-// ─── .soundcloud ──────────────────────────────────────────────────────────────
-
 async function soundcloudCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🎧 Usage: .soundcloud <SoundCloud track URL>',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '🎧 Usage: .soundcloud <SoundCloud track URL>' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '🎧 _Downloading SoundCloud track…_' }, { quoted: message });
         const data  = await get('/download/soundclouddl', { url });
@@ -248,21 +200,13 @@ async function soundcloudCommand(sock, chatId, message) {
         if (!dl) throw new Error('no url');
         const title = data?.result?.title || 'SoundCloud Track';
         const buf   = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            audio: buf, mimetype: 'audio/mpeg',
-            fileName: `${title}.mp3`, ptt: false,
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { audio: buf, mimetype: 'audio/mpeg', fileName: `${title}.mp3`, ptt: false }, { quoted: message });
     } catch { await sendErr(sock, chatId, message, 'SoundCloud'); }
 }
 
-// ─── .mediafire ───────────────────────────────────────────────────────────────
-
 async function mediafireCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🔥 Usage: .mediafire <MediaFire file URL>',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '🔥 Usage: .mediafire <MediaFire file URL>' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '🔥 _Fetching MediaFire link…_' }, { quoted: message });
         const data     = await get('/download/mediafire', { url });
@@ -271,22 +215,13 @@ async function mediafireCommand(sock, chatId, message) {
         if (!dl) throw new Error('no url');
         const fileName = res?.filename || res?.name || url.split('/').filter(Boolean).pop() || 'mediafire_file';
         const buf      = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            document: buf, fileName,
-            mimetype: 'application/octet-stream',
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { document: buf, fileName, mimetype: 'application/octet-stream' }, { quoted: message });
     } catch { await sendErr(sock, chatId, message, 'MediaFire'); }
 }
 
-// ─── .gdrive — Google Drive ───────────────────────────────────────────────────
-// Drive's usercontent CDN is stable; no expiry — buffer anyway for consistency
-
 async function gdriveCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '💾 Usage: .gdrive <Google Drive file URL>\n_File must be publicly shared._',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '💾 Usage: .gdrive <Google Drive file URL>\n_File must be publicly shared._' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '💾 _Fetching Google Drive file…_' }, { quoted: message });
         const idMatch = url.match(/\/d\/([\w-]+)/) || url.match(/[?&]id=([\w-]+)/);
@@ -294,117 +229,56 @@ async function gdriveCommand(sock, chatId, message) {
         const fileId = idMatch[1];
         const dl     = `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`;
         const buf    = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            document: buf,
-            fileName: `gdrive_${fileId}`,
-            mimetype: 'application/octet-stream',
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { document: buf, fileName: `gdrive_${fileId}`, mimetype: 'application/octet-stream' }, { quoted: message });
     } catch (err) {
-        await sock.sendMessage(chatId, {
-            text: `❌ Google Drive download failed.\n${err.message}\n\n_Make sure the file is set to "Anyone with the link can view"._`,
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { text: `❌ Google Drive download failed.\n${err.message}\n\n_Make sure the file is set to "Anyone with the link can view"._` }, { quoted: message });
     }
 }
 
-// ─── .videy ───────────────────────────────────────────────────────────────────
-
 async function videyCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '📹 Usage: .videy <Videy URL>\nExample: .videy https://videy.co/video?id=abc123',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '📹 Usage: .videy <Videy URL>\nExample: .videy https://videy.co/video?id=abc123' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '📹 _Downloading Videy video…_' }, { quoted: message });
         const idMatch = url.match(/[?&]id=([\w-]+)/) || url.match(/videy\.co\/([^/?&]+)/);
         if (!idMatch) throw new Error('Could not extract Videy video ID');
         const dl  = `https://cdn.videy.co/${idMatch[1]}.mp4`;
         const buf = await toBuffer(dl);
-        await sock.sendMessage(chatId, {
-            video: buf, mimetype: 'video/mp4',
-            caption: '📹 *Videy*\n\n_Lux Krypt Md_ ⚡',
-        }, { quoted: message });
+        await sock.sendMessage(chatId, { video: buf, mimetype: 'video/mp4', caption: '📹 *Videy*\n\n_Lux Krypt Md_ ⚡' }, { quoted: message });
     } catch (err) {
         await sock.sendMessage(chatId, { text: `❌ Videy download failed.\n${err.message}` }, { quoted: message });
     }
 }
 
-// ─── .webdl — Direct URL download ────────────────────────────────────────────
-
 async function webDlCommand(sock, chatId, message) {
     const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: '🌐 Usage: .webdl <direct media URL>',
-    }, { quoted: message });
-
+    if (!url || !isUrl(url)) return sock.sendMessage(chatId, { text: '🌐 Usage: .webdl <direct media URL>' }, { quoted: message });
     try {
         await sock.sendMessage(chatId, { text: '🌐 _Downloading from URL…_' }, { quoted: message });
         const buf   = await toBuffer(url);
         const lower = url.toLowerCase().split('?')[0];
         if (/\.(jpe?g|png|webp|gif)$/.test(lower)) {
-            await sock.sendMessage(chatId,
-                { image: buf, caption: '🌐 *WebDL*\n\n_Lux Krypt Md_ ⚡' },
-                { quoted: message });
+            await sock.sendMessage(chatId, { image: buf, caption: '🌐 *WebDL*\n\n_Lux Krypt Md_ ⚡' }, { quoted: message });
         } else if (/\.(mp4|webm|mov|avi|mkv)$/.test(lower)) {
-            await sock.sendMessage(chatId,
-                { video: buf, mimetype: 'video/mp4', caption: '🌐 *WebDL*\n\n_Lux Krypt Md_ ⚡' },
-                { quoted: message });
+            await sock.sendMessage(chatId, { video: buf, mimetype: 'video/mp4', caption: '🌐 *WebDL*\n\n_Lux Krypt Md_ ⚡' }, { quoted: message });
         } else if (/\.(mp3|ogg|flac|wav|m4a|aac)$/.test(lower)) {
-            await sock.sendMessage(chatId,
-                { audio: buf, mimetype: 'audio/mpeg', ptt: false },
-                { quoted: message });
+            await sock.sendMessage(chatId, { audio: buf, mimetype: 'audio/mpeg', ptt: false }, { quoted: message });
         } else {
             const fileName = url.split('/').pop().split('?')[0] || 'download';
-            await sock.sendMessage(chatId,
-                { document: buf, fileName, mimetype: 'application/octet-stream' },
-                { quoted: message });
+            await sock.sendMessage(chatId, { document: buf, fileName, mimetype: 'application/octet-stream' }, { quoted: message });
         }
     } catch { await sendErr(sock, chatId, message, 'WebDL'); }
-}
-
-// ─── .aio — All-in-one downloader ────────────────────────────────────────────
-
-async function aioCommand(sock, chatId, message) {
-    const url = extractArg(message);
-    if (!url || !isUrl(url)) return sock.sendMessage(chatId, {
-        text: [
-            '🔗 *.aio <URL>* — All-in-one downloader',
-            '',
-            'Supports: Twitter/X, Facebook, Bilibili, and more.',
-            'For YouTube use .play / .video',
-            'For TikTok use .tiktok',
-            'For Instagram use .ig or .igdl',
-            '',
-            'Example: .aio https://x.com/user/status/123',
-        ].join('\n'),
-    }, { quoted: message });
-
-    try {
-        await sock.sendMessage(chatId, { text: '🔗 _Auto-detecting platform and downloading…_' }, { quoted: message });
-        const data = await get('/download/aiodl', { url });
-        const dl   = pickUrl(data?.result);
-        if (!dl) throw new Error('no url');
-
-        const buf   = await toBuffer(dl);
-        const lower = dl.toLowerCase().split('?')[0];
-        if (/\.(mp3|ogg|flac|m4a)$/.test(lower) || data?.result?.type === 'audio') {
-            await sock.sendMessage(chatId, {
-                audio: buf, mimetype: 'audio/mpeg',
-                fileName: `${data?.result?.title || 'audio'}.mp3`, ptt: false,
-            }, { quoted: message });
-        } else {
-            await sock.sendMessage(chatId, {
-                video: buf, mimetype: 'video/mp4',
-                caption: `🔗 *AIO Download*\n${data?.result?.title || ''}\n\n_Lux Krypt Md_ ⚡`,
-            }, { quoted: message });
-        }
-    } catch { await sendErr(sock, chatId, message, 'AIO'); }
 }
 
 module.exports = {
     twitterDlCommand,
     igdlCommand,
     pinterestDlCommand,
+    facebookDlCommand,
+    snapchatDlCommand,
+    redditDlCommand,
+    vimeoDlCommand,
+    dailymotionDlCommand,
     douyinCommand,
     snackVideoCommand,
     soundcloudCommand,

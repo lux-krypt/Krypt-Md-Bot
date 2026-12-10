@@ -238,6 +238,7 @@ const {
     twitterDlCommand, igdlCommand, pinterestDlCommand, douyinCommand,
     snackVideoCommand, soundcloudCommand, mediafireCommand, gdriveCommand,
     videyCommand, webDlCommand, aioCommand,
+    facebookDlCommand, snapchatDlCommand, redditDlCommand, vimeoDlCommand, dailymotionDlCommand,
 } = require('./commands/downloaders');
 const sudoCommand = require('./commands/sudo');
 const { miscCommand, handleHeart } = require('./commands/misc');
@@ -685,13 +686,24 @@ if (checkAFK(senderId)) {
             }
             return;
         }
-        // In private mode, only owner/sudo can run PRIVILEGED commands in
-        // groups (admin, owner, developer, and '(owner)'-marked commands).
-        // General public commands (menu, sticker, AI, fun, …) still work for
-        // everyone — they carry no special permissions. DMs always pass.
-        if (!isPublic && isGroup && !isOwnerOrSudoCheck && isPrivilegedCommand(userMessage)) {
-            return;
+        // ── MODE ENFORCEMENT (central, server-side) ────────────────────────────
+        // The mode was read FRESH from messageCount.json above — no cached
+        // state, takes effect immediately for every session.
+        // PRIVATE mode: ONLY the primary owner (data/owner.json) may execute
+        // ANY command — groups AND DMs, on EVERY session (owner bot + all
+        // paired user sessions). Group membership/admin or owning a linked
+        // session does NOT bypass private mode. Sudo users are excluded too.
+        // PUBLIC mode: normal behaviour — public commands for everyone, with
+        // owner/developer/group-admin tiers enforced per command below.
+        if (!isPublic) {
+            if (!isPrimaryOwner(senderId, sock, message)) {
+                console.log(`🔒 Private mode: command from non-owner ${senderId.split('@')[0].slice(0, 8)}•• blocked`);
+                return;
+            }
         }
+        // In public mode, owner/sudo/developer-only commands still cannot be
+        // run by non-privileged senders — enforced per-command below via
+        // ADMIN_COMMANDS / DEVELOPER_COMMANDS / OWNER_COMMANDS + handler checks.
 
         // Admin/owner/developer lists live at module scope (ADMIN_COMMANDS,
         // DEVELOPER_COMMANDS, OWNER_COMMANDS) so the mode gate and the
@@ -943,8 +955,9 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 await settingsCommand(sock, chatId, message);
                 break;
             case userMessage.startsWith(PREFIX+'mode'):
-                // Check if sender is the owner
-                if (!await getSenderIsOwnerOrSudo()) {
+                // Global mode — PRIMARY OWNER ONLY. Paired users (even owning
+                // their own session) must never change global mode settings.
+                if (!isPrimaryOwner(senderId, sock, message)) {
                     await sock.sendMessage(chatId, { text: 'Only bot owner can use this command!', ...channelInfo }, { quoted: message });
                     return;
                 }
@@ -962,13 +975,15 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 // If no argument provided, show current status
                 if (!action) {
                     const currentMode = data.isPublic ? 'public' : 'private';
-                    const modeMeaning = data.isPublic ? 'everyone can use the bot' : 'only the paired owner and sudo users can use group commands';
+                    const modeMeaning = data.isPublic
+                        ? 'all connected users can run public commands; owner-only/developer-only commands stay protected'
+                        : 'only the primary owner can run ANY command — on every session, in groups and DMs';
                     const sessionName = sock._sessionName || settings.sessionName || settings.botName || 'Lux Krypt Md';
                     const grpStatus = isGroup
                         ? ((data.disabledGroups || []).includes(chatId) ? '❌ disabled' : '✅ enabled')
                         : 'N/A (not a group)';
                     await sock.sendMessage(chatId, {
-                        text: `🤖 *${sessionName} MODE*\n\n🌐 Global: *${currentMode}*\n📌 Meaning: ${modeMeaning}\n👥 This group: *${grpStatus}*\n\nUsage:\n*${PREFIX}mode public* — allow everyone\n*${PREFIX}mode private* — privileged commands owner/sudo-only in groups (general commands still work)\n*${PREFIX}mode group off* — disable bot in this group\n*${PREFIX}mode group on* — re-enable bot in this group\n*${PREFIX}mode g off/on* — short alias`,
+                        text: `🤖 *${sessionName} MODE*\n\n🌐 Global: *${currentMode}*\n📌 Meaning: ${modeMeaning}\n👥 This group: *${grpStatus}*\n\nUsage:\n*${PREFIX}mode public* — allow everyone\n*${PREFIX}mode private* — only the primary owner can use the bot (all sessions, groups and DMs)\n*${PREFIX}mode group off* — disable bot in this group\n*${PREFIX}mode group on* — re-enable bot in this group\n*${PREFIX}mode g off/on* — short alias`,
                         ...channelInfo
                     }, { quoted: message });
                     return;
@@ -1690,6 +1705,28 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             case (userMessage === (PREFIX+'webdl') || userMessage.startsWith('.webdl ')):
                 await webDlCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case (userMessage === (PREFIX+'fbdl') || userMessage.startsWith('.fbdl ') ||
+                  userMessage === (PREFIX+'facebookdl') || userMessage.startsWith('.facebookdl ')):
+                await facebookDlCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case (userMessage === (PREFIX+'snapdl') || userMessage.startsWith('.snapdl ')):
+                await snapchatDlCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case (userMessage === (PREFIX+'redditdl') || userMessage.startsWith('.redditdl ')):
+                await redditDlCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case (userMessage === (PREFIX+'vimeodl') || userMessage.startsWith('.vimeodl ')):
+                await vimeoDlCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
+            case (userMessage === (PREFIX+'dailymotion') || userMessage.startsWith('.dailymotion ') ||
+                  userMessage === (PREFIX+'daildl') || userMessage.startsWith('.daildl ')):
+                await dailymotionDlCommand(sock, chatId, message);
                 commandExecuted = true;
                 break;
             case (userMessage === (PREFIX+'aio') || userMessage.startsWith('.aio ')):

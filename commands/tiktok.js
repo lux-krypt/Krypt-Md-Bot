@@ -1,19 +1,10 @@
 'use strict';
-const axios = require('axios');
-const { get } = require('../lib/gifted');
+/**
+ * tiktok.js — .tiktok <url> — backed by the KRYPT MEDIA API (verified live).
+ */
+const { downloadBest, isSupportedUrl } = require('../lib/kryptMedia');
 
 const processedMessages = new Set();
-
-async function toBuffer(url) {
-    const res = await axios.get(url, {
-        responseType: 'arraybuffer',
-        timeout: 90000,
-        maxContentLength: Infinity,
-        maxBodyLength: Infinity,
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
-    return Buffer.from(res.data);
-}
 
 async function tiktokCommand(sock, chatId, message) {
     if (processedMessages.has(message.key.id)) return;
@@ -25,22 +16,29 @@ async function tiktokCommand(sock, chatId, message) {
     if (!url) {
         return sock.sendMessage(chatId, { text: '🎵 Usage: .tiktok <TikTok URL>' }, { quoted: message });
     }
+    if (!isSupportedUrl(url)) {
+        return sock.sendMessage(chatId, { text: '❌ That link is not a TikTok URL.' }, { quoted: message });
+    }
     try {
-        await sock.sendMessage(chatId, { text: '⏳ _Downloading TikTok video…_' }, { quoted: message });
-        const data  = await get('/download/tiktok', { url });
-        const r     = data?.result || {};
-        const dl    = r.download_url || r.video || r.url || r.nowm;
-        const title = r.title || r.desc || 'TikTok Video';
-        if (!dl) throw new Error('No download URL returned');
-        const buf = await toBuffer(dl);
+        await sock.sendMessage(chatId, { text: '⏳ _Downloading TikTok video… this can take up to a couple of minutes._' }, { quoted: message });
+        const { buffer, info } = await downloadBest(url);
+        if (!buffer || !buffer.length) throw new Error('API returned an empty file');
+        if (buffer.length > 16 * 1024 * 1024) {
+            return sock.sendMessage(chatId, {
+                text: `⚠ Downloaded video is ${(buffer.length / 1024 / 1024).toFixed(1)} MB — too large for WhatsApp bot sending (16 MB limit).`,
+            }, { quoted: message });
+        }
         await sock.sendMessage(chatId, {
-            video: buf, mimetype: 'video/mp4',
-            caption: `🎵 *${title}*\n\n_Lux Krypt Md_ ⚡`,
+            video: buffer, mimetype: 'video/mp4',
+            caption: `🎵 *${info.title || 'TikTok Video'}*\n\n_Lux Krypt Md_ ⚡`,
         }, { quoted: message });
     } catch (err) {
         console.error('[tiktok]', err.message);
+        const why = err && err.code === 'EXTRACTION_FAILED'
+            ? 'The media API could not extract this link right now — try again later.'
+            : err && err.message ? err.message : 'Unknown error.';
         await sock.sendMessage(chatId,
-            { text: '❌ TikTok download failed. Try again.' },
+            { text: `❌ TikTok download failed.\n${why}` },
             { quoted: message });
     }
 }

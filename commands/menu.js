@@ -114,6 +114,22 @@ async function sendOverview(sock, chatId, message) {
     const user = (message.pushName || 'User').slice(0, 24);
     const { owner, level, xp } = userMeta(sock, message);
     const role = owner ? 'Owner' : 'User';
+    // Actual current mode, read fresh from disk (mirrors main.js enforcement)
+    let mode = 'public';
+    let modeNote;
+    try {
+        const modeData = JSON.parse(require('fs').readFileSync('./data/messageCount.json', 'utf8'));
+        if (typeof modeData.isPublic === 'boolean') mode = modeData.isPublic ? 'public' : 'private';
+    } catch {}
+    if (mode === 'private') {
+        const { isPrimaryOwner } = require('../lib/isOwner');
+        const sender = message.key.participant || message.key.remoteJid;
+        modeNote = isPrimaryOwner(sender, sock, message)
+            ? 'private — you may use commands'
+            : 'private — owner commands only (you are restricted)';
+    } else {
+        modeNote = 'public — everyone can use public commands';
+    }
 
     const head = [
         frameTop('LUX KRYPT MD'),
@@ -121,6 +137,7 @@ async function sendOverview(sock, chatId, message) {
         `┃ 👤 ${m('User')}: ${m(user)}`,
         `┃ ◈ ${m('Bot owner')}: ${m(sessionOwnerName(sock, message))}`,
         `┃ ◈ ${m('Role')}: ${m(role)}`,
+        `┃ ◈ ${m('Mode')}: ${m(modeNote)}`,
         level !== null ? `┃ ◈ ${m('Level')}: ${m(String(level))}  │  ${m('XP')}: ${m(String(xp ?? 0))}` : null,
         `┃ ⏳ ${m('Uptime')}: ${m(uptimeStr())}`,
         `┃ 📅 ${m(dateStr())}`,
