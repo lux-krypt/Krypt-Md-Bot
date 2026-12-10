@@ -601,6 +601,13 @@ async function startSession(config = {}) {
             // number was entered interactively or restored from an existing session.
             const connectedNumber = (XeonBotInc.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
             if (connectedNumber) XeonBotInc._pairingNumber = connectedNumber;
+            // Per-session identity: each session resolves the display name from
+            // ITS OWN authenticated WhatsApp account (sock.user) — never from a
+            // global owner variable. User-session menus therefore show the paired
+            // user's own profile name; the primary owner's session shows theirs.
+            XeonBotInc._sessionOwnerName = String(
+                XeonBotInc.user?.name || XeonBotInc.user?.verifiedName || ''
+            ).trim().slice(0, 24);
             // Register in the shared session registry
             sessionRegistry.register(sessionId, { name: sessionName, sock: XeonBotInc, startTime: Date.now() });
             // Register in the GitHub-backed global bot registry (fire-and-forget)

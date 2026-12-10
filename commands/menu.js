@@ -44,6 +44,20 @@ function frameTop(title, count) {
 const frameBottom = () => `┗${'━'.repeat(FRAME_W)}┛`;
 
 // ─── Header info ─────────────────────────────────────────────────────────────
+/**
+ * The bot owner/name shown in the menu is THIS session's authenticated WhatsApp
+ * identity — resolved per session, never from a global owner variable. A paired
+ * user's session shows their own profile name; the primary owner's session
+ * shows theirs. One session's menu can never display another session's identity.
+ */
+function sessionOwnerName(sock, message) {
+    const fromSock = String((sock && (sock._sessionOwnerName || sock.user?.name || sock.user?.verifiedName)) || '').trim();
+    if (fromSock) return fromSock.slice(0, 24);
+    // fromMe messages carry the account's own pushName (its WhatsApp profile).
+    if (message?.key?.fromMe && message.pushName) return String(message.pushName).trim().slice(0, 24) || settings.botName;
+    return settings.botName || 'Lux Krypt Md';
+}
+
 function greeting() {
     const h = parseInt(new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', hour12: false }), 10);
     return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 21 ? 'Good evening' : 'Good night';
@@ -105,6 +119,7 @@ async function sendOverview(sock, chatId, message) {
         frameTop('LUX KRYPT MD'),
         `┃ ⚡ ${m(greeting())}`,
         `┃ 👤 ${m('User')}: ${m(user)}`,
+        `┃ ◈ ${m('Bot owner')}: ${m(sessionOwnerName(sock, message))}`,
         `┃ ◈ ${m('Role')}: ${m(role)}`,
         level !== null ? `┃ ◈ ${m('Level')}: ${m(String(level))}  │  ${m('XP')}: ${m(String(xp ?? 0))}` : null,
         `┃ ⏳ ${m('Uptime')}: ${m(uptimeStr())}`,
@@ -331,3 +346,5 @@ async function menuCommand(sock, chatId, message, catArg) {
 module.exports = menuCommand;
 module.exports.menuCommand = menuCommand;
 module.exports.menuFullCommand = menuCommand;
+module.exports.sendOverview = sendOverview;
+module.exports.sessionOwnerName = sessionOwnerName;
