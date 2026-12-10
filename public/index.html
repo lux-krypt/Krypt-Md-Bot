@@ -109,6 +109,7 @@
           <div class="code-val" id="codeVal">····-····</div>
           <div class="code-help" id="codeHelp"></div>
         </div>
+        <button class="btn-ghost" id="newCode" style="margin-top:14px">Request a Fresh Code</button>
         <ol class="steps">
           <li>Open WhatsApp on the phone to link</li>
           <li>Settings → Linked devices → Link a device</li>
@@ -120,9 +121,10 @@
 
     <div id="connView" style="display:none">
       <div class="success-ic"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
-      <h1 class="success-h">Congratulations!<br>WhatsApp connected successfully.</h1>
+      <h1 class="success-h">Congratulations!<br>Your WhatsApp is connected.</h1>
       <p class="success-p" id="connNum"></p>
-      <button class="btn-ghost" id="connectOther">Connect Another Number</button>
+      <button class="btn-ghost" id="logoutDevice">Disconnect This Device</button>
+      <button class="btn-ghost" id="connectOther" style="margin-top:10px">Connect Another Number</button>
     </div>
 
     <p class="hint">No pairing code exists until you request one — nothing is stored or prefilled.</p>
@@ -133,48 +135,66 @@
 <script src="/js/config.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let mode = 'check', requestedThisVisit = false;
+let sessionId = null;
+try { sessionId = localStorage.getItem('lk_pair_session') || null; } catch {}
+const STATES = {
+  not_connected:  ['',      'Not connected'],
+  connecting:     ['wait',  'Connecting…'],
+  awaiting_pairing:['wait', 'Awaiting pairing — enter the code on your phone'],
+  connected:      ['on',    'Connected'],
+  disconnected:   ['',      'Disconnected'],
+};
 function setDot(cls){ $('#dot').className = 'conn-dot ' + cls; }
 function show(view){
   $('#pairView').style.display = view==='pair' ? '' : 'none';
   $('#connView').style.display = view==='conn' ? '' : 'none';
 }
-async function poll(){
-  try{
-    const st = await (await fetch(API('api/status'),{credentials:'include'})).json();
-    if (st.status === 'connected'){
-      mode = 'conn';
-      setDot('on'); $('#state').textContent = 'Connected';
-      $('#connNum').textContent = st.connectedNumber ? ('Linked as +' + st.connectedNumber) : '';
-      show('conn');
-      return;
-    }
-    $('#connView').style.display = 'none';
-    if (mode === 'conn'){ mode='pair'; show('pair'); resetPairUI(); }
-    if (st.status === 'pairing' && requestedThisVisit && st.pairingCode && (st.codeExpiresInSeconds ?? 0) > 0){
-      mode = 'pair'; setDot('wait'); $('#state').textContent = 'Awaiting code entry';
-      $('#codeWrap').style.display = '';
-      $('#codeVal').textContent = st.pairingCode;
-      const secs = st.codeExpiresInSeconds ?? 60;
-      $('#codeHelp').textContent = 'Fresh code — expires in ' + secs + 's. A new one appears automatically.';
-    } else if (st.status === 'pairing' && st.pairingCode && (st.codeExpiresInSeconds ?? 0) > 0 && !requestedThisVisit){
-      // A code exists from another window/session, but this visitor hasn't
-      // requested one — per requirement, never preload it.
-      mode = 'pair'; setDot(''); $('#state').textContent = 'Not connected';
-      $('#codeWrap').style.display='none';
-    } else if (requestedThisVisit){
-      mode = 'pair'; setDot('wait'); $('#state').textContent = 'Preparing a fresh code…';
-      $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='Waiting for a new code — this can take a few minutes while rate limits cool down.';
-    } else {
-      mode = 'pair'; setDot(''); $('#state').textContent = 'Not connected';
-      $('#codeWrap').style.display='none';
-    }
-  }catch(e){ setDot(''); $('#state').textContent = 'Offline'; }
-}
 function resetPairUI(){
   $('#codeWrap').style.display='none'; $('#codeVal').textContent='····-····';
   $('#codeHelp').textContent=''; $('#err').style.display='none';
-  $('#phone').value=''; $('#pairBtn').disabled=false; requestedThisVisit=false;
+  $('#phone').value=''; $('#pairBtn').disabled=false;
+}
+function setState(status){
+  const [cls, label] = STATES[status] || ['', 'Not connected'];
+  setDot(cls); $('#state').textContent = label;
+}
+async function poll(){
+  if (!sessionId){
+    $('#connView').style.display='none';
+    setDot(''); $('#state').textContent = 'Not connected';
+    return;
+  }
+  let st;
+  try{
+    const r = await fetch(API('api/session/' + sessionId), {credentials:'include'});
+    st = await r.json();
+    if (!r.ok) throw new Error(st.error || 'HTTP ' + r.status);
+  }catch(e){ setDot(''); $('#state').textContent = 'Offline'; return; }
+  const status = st.status;
+  $('#connView').style.display = 'none';
+  $('#pairView').style.display = '';
+  setState(status);
+  if (status === 'connected'){
+    // THIS user's session authenticated — verified against its own creds.
+    show('conn');
+    $('#connNum').textContent = st.connectedNumber ? ('Linked as ' + st.connectedNumber) : '';
+  } else if (status === 'awaiting_pairing' && st.pairingCode){
+    $('#codeWrap').style.display='';
+    $('#codeVal').textContent = st.pairingCode;
+    $('#codeHelp').textContent = 'Fresh code — expires in ' + (st.codeExpiresInSeconds ?? 60) + 's.';
+  } else if (status === 'connecting'){
+    $('#codeWrap').style.display='';
+    $('#codeVal').textContent='····-····';
+    $('#codeHelp').textContent='Your dedicated session is starting — a code will appear in a few seconds…';
+  } else if (status === 'disconnected'){
+    $('#codeWrap').style.display='none';
+    $('#codeHelp').textContent='Your session dropped. Tap “Generate Pairing Code” to reconnect with the same number.';
+  } else if (status === 'error'){
+    $('#codeWrap').style.display='none';
+    $('#codeHelp').textContent = st.error || 'Something went wrong. Try again.';
+  } else {
+    $('#codeWrap').style.display='none';
+  }
 }
 $('#pairBtn').onclick = async () => {
   const number = $('#phone').value.replace(/\D/g,'');
@@ -186,12 +206,34 @@ $('#pairBtn').onclick = async () => {
     const r = await fetch(API('api/pair'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number})});
     const j = await r.json();
     if (!r.ok){ err.textContent = j.error || 'Request failed'; err.style.display=''; $('#pairBtn').disabled=false; return; }
-    requestedThisVisit = true;
-    setDot('wait'); $('#state').textContent = 'Requesting code…';
-    $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='A fresh code will appear here in a few seconds…';
+    sessionId = j.sessionId;
+    try { localStorage.setItem('lk_pair_session', sessionId); } catch {}
+    setState('connecting');
+    $('#codeWrap').style.display=''; $('#codeVal').textContent='····-····';
+    $('#codeHelp').textContent='A fresh code will appear here in a few seconds…';
+    poll();
   }catch(e){ err.textContent='Network error — try again'; err.style.display=''; $('#pairBtn').disabled=false; }
 };
-$('#connectOther').onclick = () => { mode='pair'; resetPairUI(); show('pair'); setDot(''); $('#state').textContent='Not connected'; };
+// Fresh code for THIS session only (other sessions are untouched).
+$('#newCode').onclick = async () => {
+  if (!sessionId) return;
+  try { await fetch(API('api/session/' + sessionId + '/code'), {method:'POST'}); } catch {}
+  setState('connecting');
+  $('#codeVal').textContent='····-····'; $('#codeHelp').textContent='Requesting a fresh code…';
+};
+// Logout THIS session only — owner and other users unaffected.
+$('#logoutDevice').onclick = async () => {
+  if (!sessionId) return;
+  try { await fetch(API('api/session/' + sessionId + '/logout'), {method:'POST'}); } catch {}
+  try { localStorage.removeItem('lk_pair_session'); } catch {}
+  sessionId = null;
+  resetPairUI(); show('pair'); setState('not_connected');
+};
+$('#connectOther').onclick = () => {
+  try { localStorage.removeItem('lk_pair_session'); } catch {}
+  sessionId = null;
+  resetPairUI(); show('pair'); setState('not_connected');
+};
 setInterval(poll, 2000); poll();
 </script>
 </body>

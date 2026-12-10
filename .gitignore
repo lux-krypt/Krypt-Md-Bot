@@ -5,6 +5,8 @@ data/*.json
 data/*.log
 data/savedoc_config.json
 session/
+sessions/
+data/user-sessions/
 tmp/
 temp/
 *.log

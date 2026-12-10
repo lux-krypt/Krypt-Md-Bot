@@ -155,13 +155,28 @@ const question = (text) => {
 // ── Dashboard status publisher ────────────────────────────────────────────────
 // Writes real bot state to data/bot-status.json for the web dashboard.
 // Contains NO credentials — only connection state and pairing code.
+//
+// USER-SESSION MODE: `node index.js --user-session <id>` runs an independent
+// per-user WhatsApp session (own creds dir, own pairing state, own status
+// file data/user-sessions/<id>.json). User sessions NEVER touch the shared
+// bot-status.json, the owner's session dir, or the owner's .env.
+const USER_SESSION_ID = (() => {
+    const i = process.argv.indexOf('--user-session');
+    return i >= 0 ? String(process.argv[i + 1] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) : '';
+})();
+const IS_USER_SESSION = !!USER_SESSION_ID;
+
 function writeDashboardStatus(patch) {
     try {
-        const file = path.join(__dirname, 'data', 'bot-status.json');
+        const file = IS_USER_SESSION
+            ? path.join(__dirname, 'data', 'user-sessions', USER_SESSION_ID + '.json')
+            : path.join(__dirname, 'data', 'bot-status.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         let cur = {};
         try { cur = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
         cur = { ...cur, ...patch, updatedAt: new Date().toISOString() };
         if ('pairingCode' in patch && patch.pairingCode) cur.pairingCodeAt = cur.updatedAt;
+        if (IS_USER_SESSION) cur.sessionId = USER_SESSION_ID;
         fs.writeFileSync(file, JSON.stringify(cur, null, 2));
     } catch (e) { /* non-fatal */ }
 }
@@ -479,7 +494,8 @@ async function startSession(config = {}) {
                     // sees "Couldn't connect". Max 4 requests / 15 min. Counters live in
                     // data/pairing-requests.json because Baileys' saveCreds overwrites
                     // creds.json and would drop the field.
-                    const reqFile = path.join(__dirname, 'data', 'pairing-requests.json');
+                    const reqFile = path.join(__dirname, 'data',
+                        IS_USER_SESSION ? `pairing-requests-${USER_SESSION_ID}.json` : 'pairing-requests.json');
                     let times = [];
                     try { times = JSON.parse(fs.readFileSync(reqFile, 'utf8')).times || []; } catch {}
                     times = times.filter(t => Date.now() - t < 15 * 60 * 1000);
@@ -524,7 +540,8 @@ async function startSession(config = {}) {
         // homepage /api/pair click wrote data/pairing-click.json (<120s old). No
         // boot-time request, no QR-triggered request, no watchdog cycling, no
         // automatic retries — every other path is intentionally removed.
-        const clickFile = path.join(__dirname, 'data', 'pairing-click.json');
+        const clickFile = path.join(__dirname, 'data',
+            IS_USER_SESSION ? `pairing-click-${USER_SESSION_ID}.json` : 'pairing-click.json');
         let pairingRequested = false;
         const maybeRequestPairing = () => {
             if (pairingRequested) return;
@@ -587,7 +604,8 @@ async function startSession(config = {}) {
             // Register in the shared session registry
             sessionRegistry.register(sessionId, { name: sessionName, sock: XeonBotInc, startTime: Date.now() });
             // Register in the GitHub-backed global bot registry (fire-and-forget)
-            try {
+            // Owner/deployment sessions only — user sessions stay local.
+            if (!IS_USER_SESSION) try {
                 const { registerBot } = require('./lib/botRegistry');
                 const botNum = XeonBotInc.user?.id?.split(':')[0] || '';
                 if (botNum) registerBot(sessionName, botNum).catch(() => {});
@@ -621,8 +639,8 @@ async function startSession(config = {}) {
                 console.log(chalk.yellow('⚠ Scheduler failed to start:', e.message));
             }
 
-            // AUTO-UPDATE SCHEDULER — checks GitHub for updates
-            try {
+            // AUTO-UPDATE SCHEDULER — checks GitHub for updates (owner sessions only)
+            if (!IS_USER_SESSION) try {
                 const { start: startAutoUpdate } = require('./lib/autoUpdate');
                 startAutoUpdate(XeonBotInc);
                 console.log(chalk.cyan('🔄 Auto-update scheduler started'));
@@ -650,8 +668,8 @@ async function startSession(config = {}) {
             // AUTO-JOIN COMMUNITY FEATURE
             await autoJoinCommunity(XeonBotInc);
 
-            // FOLLOW NEWSLETTER
-            try {
+            // FOLLOW NEWSLETTER (owner sessions only)
+            if (!IS_USER_SESSION) try {
                 await delay(3000); // Wait 3 seconds before following
                 await XeonBotInc.newsletterFollow('120363422591784062@newsletter');
                 console.log(chalk.green('✅ Successfully followed newsletter'));
@@ -775,7 +793,10 @@ async function startSession(config = {}) {
             // no pairing number configured — report 'unpaired' and exit cleanly;
             // the supervisor waits for PAIRING_NUMBER before restarting.
             const hasCreds = (() => { try { return fs.readdirSync(sessionDir).some(f => f.startsWith('creds-') || f === 'creds.json'); } catch { return false; } })();
-            if (!hasCreds && !((process.env.PAIRING_NUMBER || '').replace(/\D/g, ''))) {
+            const configuredNum = IS_USER_SESSION
+                ? (process.env.USER_SESSION_NUMBER || '').replace(/\D/g, '')
+                : (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+            if (!hasCreds && !configuredNum) {
                 writeDashboardStatus({ status: 'unpaired', pairingCode: null })
                 console.log(chalk.red(`[${sessionName}] No session and no PAIRING_NUMBER — going idle. Set your number on the dashboard to pair.`))
                 process.exit(0);
@@ -810,6 +831,20 @@ async function startSession(config = {}) {
                     return;
                 }
                 console.log(chalk.red(`[${sessionName}] Session logged out. Please re-authenticate.`));
+                // USER SESSIONS: an unregistered socket that WhatsApp closes with
+                // 401 must NOT cycle restarts (tight loop, each restart gets 401
+                // again). Go idle and wait for a fresh user click — the dashboard
+                // /code endpoint restarts ONLY this session for a new code.
+                if (IS_USER_SESSION && sessionPairingCode) {
+                    const stillUnregistered = (() => { try {
+                        return JSON.parse(fs.readFileSync(path.join(sessionDir, 'creds.json'), 'utf8')).registered !== true;
+                    } catch { return true; } })();
+                    if (stillUnregistered) {
+                        writeDashboardStatus({ status: 'disconnected', pairingCode: null, note: 'Pairing expired — request a fresh code.' });
+                        console.log(chalk.yellow(`[${sessionName}] Unregistered and unlinked — idling until the user requests a fresh code.`));
+                        return; // keep process alive (idle socket loop stops), no restart
+                    }
+                }
                 // With a pairing number configured, automatically restart the pairing
                 // cycle instead of idling forever (fresh code on next boot).
                 if (sessionPairingCode) {
@@ -821,6 +856,20 @@ async function startSession(config = {}) {
             }
 
             if (shouldReconnect) {
+                // USER SESSIONS: an unregistered session whose pairing attempt died
+                // must not loop-reconnect. Idle until the user requests a fresh code.
+                if (IS_USER_SESSION && sessionPairingCode) {
+                    const stillUnregistered = (() => { try {
+                        return JSON.parse(fs.readFileSync(path.join(sessionDir, 'creds.json'), 'utf8')).registered !== true;
+                    } catch { return true; } })();
+                    let clickFresh = false;
+                    try { clickFresh = Date.now() - JSON.parse(fs.readFileSync(clickFile, 'utf8')).ts < 120000; } catch {}
+                    if (stillUnregistered && !clickFresh) {
+                        writeDashboardStatus({ status: 'disconnected', pairingCode: null, note: 'Pairing expired — request a fresh code.' });
+                        console.log(chalk.yellow(`[${sessionName}] Unregistered, no fresh click — idling until the user requests a fresh code.`));
+                        return;
+                    }
+                }
                 // If a pairing code is pending and fresh, reconnect QUICKLY — the pending
                 // pairing completes on the next connection when the phone accepts it.
                 // Otherwise back off before requesting a fresh code — but keep the
@@ -900,9 +949,32 @@ async function startSession(config = {}) {
     }
 }
 
-// ── Single-session launcher ────────────────────────────────────────────────────
+// ── Session launcher ───────────────────────────────────────────────────────
 async function startAllSessions() {
-    // Single session: name from NAME env, creds from SESSION_ID env.
+    if (IS_USER_SESSION) {
+        // Independent per-user session: own creds dir, own number, own status.
+        // Never touches the owner's session/, .env or SESSION_ID.
+        const num = (process.env.USER_SESSION_NUMBER || '').replace(/\D/g, '');
+        const dir = process.env.USER_SESSION_DIR || path.join('sessions', USER_SESSION_ID);
+        if (!num || !/^[0-9]{7,15}$/.test(num)) {
+            writeDashboardStatus({ status: 'error', error: 'No valid number provided for this session' });
+            console.error('[user-session] Missing USER_SESSION_NUMBER — exiting.');
+            process.exit(0);
+        }
+        const config = {
+            id: 'user:' + USER_SESSION_ID,
+            name: 'User ' + USER_SESSION_ID,
+            sessionDir: dir,
+            envSessionVar: null, // CRITICAL: user sessions never read/write the owner's .env
+            enabled: true,
+            ownerNumber: num,
+        };
+        console.log(chalk.cyan(`🤖 Starting user session ${USER_SESSION_ID} (dir: ${dir}, number ••••${num.slice(-4)})…`));
+        writeDashboardStatus({ status: 'connecting', pairingCode: null, pairingNumber: num });
+        startSession(config).catch(err => console.error('[user-session] Fatal:', err.message));
+        return;
+    }
+    // Single owner session: name from NAME env, creds from SESSION_ID env.
     // Each deployment runs one bot. $bots shows all deployments via GitHub registry.
     const config = {
         id:           'default',

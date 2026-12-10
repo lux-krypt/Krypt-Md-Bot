@@ -112,6 +112,8 @@ function setEnvVar(key, value) {
     fs.writeFileSync(ENV_FILE, lines.filter(l => l !== undefined).join('\n'));
 }
 
+const userSessions = require('./lib/userSessionManager');
+
 // ── API handlers ─────────────────────────────────────────────────────────────
 function runDeploy(args) {
     return new Promise(resolve => {
@@ -298,27 +300,77 @@ async function handleApi(req, res, pathname, body) {
     }
 
     if (pathname === '/api/pair' && req.method === 'POST') {
-        // Public pairing entry — must stay reachable without an admin session,
-        // but rate-limited per IP and number-validated; returns no secrets.
+        // PUBLIC multi-user pairing entry — creates an INDEPENDENT WhatsApp
+        // session for the requesting number. Never touches the owner's bot,
+        // session dir, .env or global status. Rate-limited per IP.
         const ip = req.socket.remoteAddress || 'unknown';
         const now = Date.now();
         const rec = pairAttempts.get(ip) || { count: 0, first: now };
         if (now - rec.first > 60 * 60 * 1000) { rec.count = 0; rec.first = now; }
         rec.count++;
         pairAttempts.set(ip, rec);
-        if (rec.count > 5) return send(res, 429, { error: 'Too many pairing requests from this address. Try again later.' });
+        if (rec.count > 8) return send(res, 429, { error: 'Too many pairing requests from this address. Try again later.' });
         const number = String((body && body.number) || '').replace(/\D/g, '');
         if (number.length < 7 || number.length > 15) return send(res, 400, { error: 'Enter a valid WhatsApp number in international format, digits only (e.g. 2348012345678).' });
-        // Explicit user request: clear the rate-limit counter so this attempt
-        // gets a full, bounded window (user request + a few code refreshes).
-        try { fs.writeFileSync(path.join(APP_DIR, 'data', 'pairing-requests.json'), JSON.stringify({ times: [] }, null, 2)); } catch {}
-        // One click = one pairing request: write the click flag the bot consumes
-        // (bot requests a code ONLY when this flag is fresh).
-        try { fs.writeFileSync(path.join(APP_DIR, 'data', 'pairing-click.json'), JSON.stringify({ ts: Date.now() })); } catch {}
-        setEnvVar('PAIRING_NUMBER', number);
-        // Restart the bot so it picks up the number and requests a pairing code
-        await runDeploy(['restart']);
-        return send(res, 200, { ok: true, message: 'Bot restarting with your number. A pairing code will appear here within ~15 seconds.' });
+        const id = userSessions.sessionIdForNumber(number);
+        const st = userSessions.readSessionStatus(id);
+        // Same number already authenticated → return its live session directly.
+        if (st && st.status === 'connected' && userSessions.isAlive(id)) {
+            return send(res, 200, { ok: true, sessionId: id, status: 'connected', message: 'This number is already connected.' });
+        }
+        // One click = one pairing request: this session's own click flag.
+        try {
+            fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-click-${id}.json`), JSON.stringify({ ts: Date.now() }));
+        } catch {}
+        // Fresh request window for this session's own rate-limit counter.
+        try {
+            fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-requests-${id}.json`), JSON.stringify({ times: [] }, null, 2));
+        } catch {}
+        const started = userSessions.startSession(id, number);
+        if (!started) return send(res, 503, { error: 'Server session limit reached — try again later.' });
+        return send(res, 200, {
+            ok: true,
+            sessionId: id,
+            status: 'connecting',
+            message: 'Your dedicated session is starting. A pairing code will appear here within ~15 seconds.',
+        });
+    }
+
+    // ── Per-user session status (public, keyed by the REQUESTER's session id) ──
+    if (pathname.startsWith('/api/session/') && req.method === 'GET') {
+        const id = decodeURIComponent(pathname.split('/')[3] || '');
+        if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
+        return send(res, 200, userSessions.publicSessionState(id));
+    }
+
+    // Request a fresh pairing code for an existing session (new click).
+    if (pathname.startsWith('/api/session/') && pathname.endsWith('/code') && req.method === 'POST') {
+        const id = decodeURIComponent(pathname.split('/')[3] || '');
+        if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
+        const st = userSessions.readSessionStatus(id);
+        const number = (st && st.pairingNumber) || '';
+        if (!number) return send(res, 404, { error: 'Unknown session — request a new pairing code from the start.' });
+        // If a LIVE code already exists, return it — restarting would kill the
+        // pending pairing the user may be about to enter on their phone.
+        const cur = userSessions.publicSessionState(id);
+        if (cur.status === 'awaiting_pairing' && cur.pairingCode) {
+            return send(res, 200, { ok: true, status: 'awaiting_pairing', pairingCode: cur.pairingCode, codeExpiresInSeconds: cur.codeExpiresInSeconds });
+        }
+        try { fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-click-${id}.json`), JSON.stringify({ ts: Date.now() })); } catch {}
+        try { fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-requests-${id}.json`), JSON.stringify({ times: [] }, null, 2)); } catch {}
+        // A fresh code needs a fresh socket — restart ONLY this session's process.
+        userSessions.stopSession(id);
+        setTimeout(() => userSessions.startSession(id, number), 1500);
+        return send(res, 200, { ok: true, status: 'connecting' });
+    }
+
+    // Logout ONE user session — scoped strictly to its own id; other users,
+    // and the bot owner's session, are never touched.
+    if (pathname.startsWith('/api/session/') && pathname.endsWith('/logout') && req.method === 'POST') {
+        const id = decodeURIComponent(pathname.split('/')[3] || '');
+        if (!/^u[0-9a-f]{10}$/.test(id)) return send(res, 400, { error: 'Invalid session id' });
+        userSessions.stopSession(id, { wipe: true });
+        return send(res, 200, { ok: true, status: 'not_connected' });
     }
 
     if (!checkAuth(req)) return send(res, 401, { error: 'Unauthorized' });
@@ -351,9 +403,15 @@ async function handleApi(req, res, pathname, body) {
     // (public /api/pair handled above the auth gate)
 
     if (pathname === '/api/unpair' && req.method === 'POST') {
-        setEnvVar('PAIRING_NUMBER', '');
-        await runDeploy(['restart']);
-        return send(res, 200, { ok: true });
+        // Admin action: disconnect ALL user sessions (owner bot session untouched).
+        userSessions.stopAll();
+        return send(res, 200, { ok: true, note: 'All user sessions stopped. The bot owner session is unaffected.' });
+    }
+
+    if (pathname === '/api/sessions' && req.method === 'GET') {
+        // Admin overview of every user session (masked, no secrets).
+        const list = userSessions.listSessionIds().map(id => userSessions.publicSessionState(id));
+        return send(res, 200, { sessions: list, max: userSessions.MAX_USER_SESSIONS });
     }
 
     if (pathname === '/api/settings' && req.method === 'GET') {
@@ -605,4 +663,10 @@ setInterval(() => {
     }
 }, 30000);
 
-server.listen(PORT, () => console.log(`[dashboard] Lux Krypt Md dashboard on http://0.0.0.0:${PORT}`));
+server.listen(PORT, () => {
+    console.log(`[dashboard] Lux Krypt Md dashboard on http://0.0.0.0:${PORT}`);
+    // Restore already-authenticated user sessions after a dashboard restart.
+    userSessions.restorePersistedSessions();
+});
+// Stale-session cleanup: every 30 min, drop unregistered sessions idle > 6 h.
+setInterval(() => userSessions.cleanupStaleSessions(), 30 * 60 * 1000).unref?.();
