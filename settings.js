@@ -34,7 +34,7 @@ const settings = {
   ownerContact: ownerNumbers[0] || '',
   giphyApiKey: process.env.GIPHY_API_KEY || 'NrSjG6var2uiuSYDm0xTqCX0xcFgGj4s',
   commandMode: "private",
-  maxStoreMessages: 20,
+  maxStoreMessages: 200,
   storeWriteInterval: 10000,
   description: "Lux Krypt Md - a multi-purpose WhatsApp bot with 1000+ commands.",
   version: "1.0.0",

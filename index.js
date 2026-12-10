@@ -97,8 +97,7 @@ writePid(); // register our PID so future panel restarts can detect us
 // not on every Baileys reconnect (connection drops and re-opens are normal).
 const _startupMsgSentMap = new Map(); // sessionId → true
 
-// Initialize store
-store.readFromFile()
+// Initialize store (path selection happens after USER_SESSION_ID is parsed)
 const settings = require('./settings')
 setInterval(() => store.writeToFile(), settings.storeWriteInterval || 10000)
 
@@ -165,6 +164,15 @@ const USER_SESSION_ID = (() => {
     return i >= 0 ? String(process.argv[i + 1] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) : '';
 })();
 const IS_USER_SESSION = !!USER_SESSION_ID;
+
+// Initialize store — user-session children get their OWN store file so
+// concurrent 10 s writes never clobber the owner's message history
+// (shared-file overwrite destroyed stored view-once originals → .vv failures).
+if (IS_USER_SESSION) {
+    store.setStoreFile(path.join('data', 'user-sessions', USER_SESSION_ID + '-store.json'));
+}
+store.readFromFile()
+setInterval(() => store.writeToFile(), settings.storeWriteInterval || 10000)
 
 function writeDashboardStatus(patch) {
     try {

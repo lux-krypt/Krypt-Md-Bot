@@ -175,6 +175,7 @@ const { handleAntideleteCommand, handleMessageRevocation, storeMessage, stopDele
 const { handleAntiViewOnceCommand, handleAntiViewOnce } = require('./commands/antiviewonce');
 const { handleAntiLeaveCommand, handleAntiLeave } = require('./commands/antileave');
 const { handleChannelReactCommand, handleChannelReactAllCommand } = require('./commands/channelreact');
+const { handleChannelProbeCommand } = require('./commands/channelprobe');
 const { handleUsersCommand } = require('./commands/users');
 const usersCommand = { handleUsersCommand };
 // User-session mode (multi-user pairing): `node index.js --user-session <id>`.
@@ -1320,6 +1321,11 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 commandExecuted = true;
                 break;
             // PRIMARY OWNER ONLY — apply channel follow across all opted-in sessions.
+            // PRIMARY OWNER ONLY — temporary production diagnostic for channel follow.
+            case userMessage === (PREFIX+'channelprobe'):
+                await handleChannelProbeCommand(sock, chatId, message);
+                commandExecuted = true;
+                break;
             case userMessage === (PREFIX+'channelreactall'):
                 await handleChannelReactAllCommand(sock, chatId, message);
                 commandExecuted = true;
