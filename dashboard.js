@@ -347,13 +347,23 @@ async function handleApi(req, res, pathname, body) {
             if (st2.status === 'connected') return send(res, 200, { ok: true, status: 'connected', message: 'The owner bot is already connected.' });
             try { fs.writeFileSync(path.join(APP_DIR, 'data', 'pairing-click.json'), JSON.stringify({ ts: Date.now() })); } catch {}
             // Restart ONLY the owner bot child (supervisor respawns it instantly).
-            // Use the real child pid from bot-status.json (NOT .bot.pid — that's the supervisor).
+            // Primary: botPids from bot-status.json. Fallback: match the child
+            // process (node index.js without --user-session) via pgrep.
+            const { execSync } = require('child_process');
             try {
-                const st3 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
-                for (const pid of (st3.botPids || [])) {
-                    const p = parseInt(pid, 10);
-                    if (Number.isFinite(p)) { try { process.kill(p, 'SIGTERM'); } catch {} }
+                let pids = [];
+                try {
+                    const st3 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
+                    pids = (st3.botPids || []).map(p => parseInt(p, 10)).filter(Number.isFinite);
+                } catch {}
+                if (!pids.length) {
+                    try {
+                        pids = execSync("pgrep -f 'node index.js' | head -5", { timeout: 5000 })
+                            .toString().trim().split('\n').map(Number).filter(Number.isFinite)
+                            .filter(pid => { try { return !fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--user-session'); } catch { return false; } });
+                    } catch {}
                 }
+                for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch {} }
             } catch {}
             return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~15 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
         }
