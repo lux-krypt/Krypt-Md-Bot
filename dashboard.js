@@ -336,6 +336,27 @@ async function handleApi(req, res, pathname, body) {
         if (rec.count > 8) return send(res, 429, { error: 'Too many pairing requests from this address. Try again later.' });
         const number = String((body && body.number) || '').replace(/\D/g, '');
         if (number.length < 7 || number.length > 15) return send(res, 400, { error: 'Enter a valid WhatsApp number in international format, digits only (e.g. 2348012345678).' });
+
+        // OWNER RE-PAIR: if the submitted number is the primary owner number and the
+        // owner bot is not connected, drive the OWNER session's pairing cycle —
+        // a fresh pairing-click restarts the owner socket, which (after the 401
+        // auto-archive fix) requests a code that appears in bot-status.json.
+        const ownerNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+        if (ownerNumber && number === ownerNumber) {
+            const st2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
+            if (st2.status === 'connected') return send(res, 200, { ok: true, status: 'connected', message: 'The owner bot is already connected.' });
+            try { fs.writeFileSync(path.join(APP_DIR, 'data', 'pairing-click.json'), JSON.stringify({ ts: Date.now() })); } catch {}
+            // Restart ONLY the owner bot child (supervisor respawns it instantly).
+            // Use the real child pid from bot-status.json (NOT .bot.pid — that's the supervisor).
+            try {
+                const st3 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
+                for (const pid of (st3.botPids || [])) {
+                    const p = parseInt(pid, 10);
+                    if (Number.isFinite(p)) { try { process.kill(p, 'SIGTERM'); } catch {} }
+                }
+            } catch {}
+            return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~15 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
+        }
         const id = userSessions.sessionIdForNumber(number);
         // Per-session access token: returned ONCE to the requesting user, stored
         // only as a hash. Required for /code, /logout and for reading the code.

@@ -820,10 +820,16 @@ async function startSession(config = {}) {
             }
 
             if (isLoggedOut || isBadSession) {
-                // PRESERVE CREDENTIALS: never wipe the session directory. Wiping on 401
-                // destroyed key material after a failed link (2026-12-09) and forces a
-                // full re-pair from zero. Leave the files in place; the pairing flow
-                // can retry against the same identity.
+                // WhatsApp CONFIRMED this device registration is dead (401 logged-out /
+                // revoked). A preserved identity can NEVER reconnect after an unlink —
+                // it just loops 401 forever and blocks the pairing flow, because
+                // requestPairingCode needs a fresh (unregistered) identity. Archive the
+                // revoked session dir (never delete — kept for inspection) and continue
+                // with a fresh identity so the user can pair again immediately.
+                // Scope: ONLY this session dir, ONLY on WhatsApp-confirmed logout.
+                const archiveRevokedSession = (dir, log) =>
+                    require('./lib/sessionArchive').archiveRevokedSession(dir, log);
+                const _arch = archiveRevokedSession(sessionDir, (m) => console.log(chalk.yellow(`[${sessionName}] ${m}`)));
                 console.log(chalk.yellow(`[${sessionName}] Session logged out (status ${statusCode}) — session files PRESERVED for inspection; no auto-wipe.`))
                 // GUARD: if creds came from a stale $SESSION_ID snapshot, wiping alone
                 // loops forever (restore → 401 → wipe). Neutralise the env snapshot so
