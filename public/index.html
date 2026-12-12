@@ -166,7 +166,44 @@ function setState(status){
 }
 async function poll(){
   if (!sessionId){
-    if (lastRender.status !== null){ lastRender = { status: null, code: null, expires: null, connNum: null }; show('pair'); setDot(''); $('#state').textContent = 'Not connected'; }
+    // Owner flow: /api/pair returns no sessionId — poll the public status endpoint.
+    let st;
+    try{
+      const r = await fetch(API('api/status'));
+      st = await r.json();
+      if (!r.ok) throw new Error(st.error || 'HTTP ' + r.status);
+    }catch(e){
+      if (lastRender.status !== 'offline'){ lastRender = { status: 'offline', code: null, expires: null, connNum: null }; setDot(''); $('#state').textContent = 'Offline'; }
+      return;
+    }
+    const status = st.status;
+    if (lastRender.status === status && status === 'pairing' && lastRender.code === st.pairingCode){
+      if (st.codeExpiresInSeconds != null && lastRender.expires !== st.codeExpiresInSeconds){
+        lastRender.expires = st.codeExpiresInSeconds;
+        $('#codeHelp').textContent = st.pairingCode
+          ? 'Fresh code — expires in ' + st.codeExpiresInSeconds + 's.'
+          : lastRender._wait || 'Your code is being generated…';
+      }
+      return;
+    }
+    lastRender = { status, code: st.pairingCode || null, expires: st.codeExpiresInSeconds ?? null, connNum: st.connectedNumber || null };
+    if (status === 'connected'){
+      show('conn'); $('#connNum').textContent = st.connectedNumber ? ('Linked as ' + st.connectedNumber) : ''; setState('connected');
+    } else if (status === 'pairing' && st.pairingCode){
+      show('pair'); $('#codeWrap').style.display='';
+      $('#codeVal').textContent = st.pairingCode;
+      $('#codeHelp').textContent = 'Fresh code — expires in ' + (st.codeExpiresInSeconds ?? 60) + 's.';
+    } else if (status === 'pairing'){
+      show('pair'); $('#codeWrap').style.display='';
+      $('#codeVal').textContent='····-····';
+      $('#codeHelp').textContent = 'Generating your code… it will appear here within seconds.';
+      lastRender._wait = 'Generating your code…';
+    } else if (status === 'disconnected' || status === 'stopped'){
+      show('pair'); $('#codeWrap').style.display='none';
+      $('#codeHelp').textContent='Not connected. Tap “Generate Pairing Code” to request a fresh code.';
+    } else {
+      show('pair'); setState(status);
+    }
     return;
   }
   let st;
@@ -235,6 +272,10 @@ $('#pairBtn').onclick = async () => {
     $('#codeHelp').textContent='A fresh code will appear here in a few seconds…';
     lastRender = { status: null, code: null, expires: null, connNum: null };
     poll();
+    // Fast-poll: every 500ms for the first 10s so the code appears the moment
+    // it exists, then normal 2s cadence.
+    let n=0; const fast=setInterval(()=>{ poll(); if(++n>=20) clearInterval(fast); },500);
+    const slow=setTimeout(()=>{ if(!lastRender.code) $('#codeHelp').textContent='Still generating — taking longer than expected. If no code appears within 30s, tap “Request a Fresh Code”.'; },6000);
   }catch(e){ err.textContent='Network error — try again'; err.style.display=''; $('#pairBtn').disabled=false; }
 };
 // Fresh code for THIS session only (other sessions are untouched).
