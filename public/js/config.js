@@ -1,2 +1,2 @@
-window.LK_API_BASE = 'https://bot-api.luxkrypt.name.ng';
+window.LK_API_BASE = 'https://hermes-wb.tail8f83ad.ts.net';
 function API(path){const b=(window.LK_API_BASE||'').replace(/\/+$/,'');return b+'/'+path.replace(/^\/+/, '');}

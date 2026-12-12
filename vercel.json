@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
   "installCommand": "echo 'Static frontend — no install'",
-  "buildCommand": "echo \"window.LK_API_BASE = 'https://bot-api.luxkrypt.name.ng';\" > public/js/config.js && echo \"function API(path){const b=(window.LK_API_BASE||'').replace(/\\/+$/, '');return b+'/'+path.replace(/^\\/+/, '');}\" >> public/js/config.js",
+  "buildCommand": "echo \"window.LK_API_BASE = 'https://hermes-wb.tail8f83ad.ts.net';\" > public/js/config.js && echo \"function API(path){const b=(window.LK_API_BASE||'').replace(/\\/+$/, '');return b+'/'+path.replace(/^\\/+/, '');}\" >> public/js/config.js",
   "headers": [
     {
       "source": "/js/config.js",
