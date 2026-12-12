@@ -308,6 +308,8 @@ async function handleApi(req, res, pathname, body) {
             pairingNumber: st.pairingNumber ? '\u2022\u2022\u2022\u2022' + String(st.pairingNumber).slice(-4) : null, // masked for public status
             pairingCodeAt: st.pairingCodeAt || null,
             codeExpiresInSeconds: st.pairingCodeAt ? Math.max(0, 60 - Math.floor((Date.now() - new Date(st.pairingCodeAt).getTime()) / 1000)) : null,
+            rateLimited: !!st.rateLimited,
+            rateLimitedUntil: st.rateLimitedUntil || null,
             connectedNumber: st.connectedNumber ? '\u2022\u2022\u2022\u2022' + String(st.connectedNumber).split('@')[0].replace(/\D/g,'').slice(-4) : null, // masked
             connectedAt: st.connectedAt || null,
             lastStatusCode: st.lastStatusCode ?? null,
@@ -345,6 +347,11 @@ async function handleApi(req, res, pathname, body) {
         if (ownerNumber && number === ownerNumber) {
             const st2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
             if (st2.status === 'connected') return send(res, 200, { ok: true, status: 'connected', message: 'The owner bot is already connected.' });
+            // WhatsApp rate-limit guard: don't restart the child if 4+ code requests
+            // happened in 15 min — WhatsApp 429s them and no code can be generated.
+            let recent = [];
+            try { recent = (JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'pairing-requests.json'), 'utf8')).times || []).filter(t => Date.now() - t < 15 * 60 * 1000); } catch {}
+            if (recent.length >= 4) return send(res, 429, { error: 'WhatsApp is rate-limiting pairing codes (too many requests). Try again in ~10 minutes.', rateLimited: true, rateLimitedUntil: new Date(recent[recent.length - 4] + 15 * 60 * 1000).toISOString() });
             try { fs.writeFileSync(path.join(APP_DIR, 'data', 'pairing-click.json'), JSON.stringify({ ts: Date.now() })); } catch {}
             // Restart ONLY the owner bot child (supervisor respawns it instantly).
             // Primary: botPids from bot-status.json. Fallback: match the child

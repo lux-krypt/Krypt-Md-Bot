@@ -58,3 +58,6 @@ audit-args-results.json
 .vercel
 .env*
 cf-dns-audit-201.csv
+
+revoked-*/
+*-watch.html

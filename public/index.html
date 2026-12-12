@@ -187,8 +187,12 @@ async function poll(){
       return;
     }
     lastRender = { status, code: st.pairingCode || null, expires: st.codeExpiresInSeconds ?? null, connNum: st.connectedNumber || null };
-    if (status === 'connected'){
+        if (status === 'connected'){
       show('conn'); $('#connNum').textContent = st.connectedNumber ? ('Linked as ' + st.connectedNumber) : ''; setState('connected');
+    } else if (st.rateLimited){
+      show('pair'); $('#codeWrap').style.display='none';
+      const until = st.rateLimitedUntil ? new Date(st.rateLimitedUntil).toLocaleTimeString() : 'in ~10 minutes';
+      $('#codeHelp').textContent = 'WhatsApp is rate-limiting pairing codes (too many requests). A fresh code can be generated after ' + until + '.';
     } else if (status === 'pairing' && st.pairingCode){
       show('pair'); $('#codeWrap').style.display='';
       $('#codeVal').textContent = st.pairingCode;

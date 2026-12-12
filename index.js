@@ -509,7 +509,7 @@ async function startSession(config = {}) {
                     times = times.filter(t => Date.now() - t < 15 * 60 * 1000);
                     if (times.length >= 4) {
                         console.log(chalk.red(`[${sessionName}] Pairing rate-limit guard: ${times.length} requests in 15 min — WhatsApp 429s extra requests ("Couldn't connect"). Cooling down ~10 min before the next request.`));
-                        writeDashboardStatus({ status: 'pairing', pairingCode: raw.pairingCode || null, pairingNumber: pairingPhone, rateLimited: true });
+                        writeDashboardStatus({ status: 'pairing', pairingCode: raw.pairingCode || null, pairingNumber: pairingPhone, rateLimited: true, rateLimitedUntil: new Date(Date.now() + 10 * 60 * 1000).toISOString() });
                         setTimeout(() => { pairingRequested = false; }, 10 * 60 * 1000).unref?.();
                         return;
                     }
@@ -535,7 +535,7 @@ async function startSession(config = {}) {
                     raw._lkPairingCodeAt = Date.now();
                     fs.writeFileSync(credsFile, JSON.stringify(raw, BufferJSON.replacer));
                 } catch {}
-                writeDashboardStatus({ status: 'pairing', pairingCode: code, pairingNumber: pairingPhone, pairingCodeAt: new Date().toISOString() })
+                writeDashboardStatus({ status: 'pairing', pairingCode: code, pairingNumber: pairingPhone, pairingCodeAt: new Date().toISOString(), rateLimited: false, rateLimitedUntil: null })
                 console.log(chalk.black(chalk.bgGreen(`[${sessionName}] Pairing Code : `)), chalk.black(chalk.white(code)))
                 console.log(chalk.yellow(`\nEnter this code in WhatsApp:\n1. Open WhatsApp → Settings → Linked Devices\n2. Tap "Link a Device"\n3. Choose "Link with phone number instead"\n4. Enter the code above\n\n⏱️  Code expires in ~60 seconds. A new one will be shown if needed.`))
             } catch (error) {
