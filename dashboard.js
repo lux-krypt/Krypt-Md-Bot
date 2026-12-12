@@ -379,6 +379,9 @@ async function handleApi(req, res, pathname, body) {
                 // Baileys cleanup can take ~2s on SIGTERM — escalate to SIGKILL
                 // after 800ms so the fresh code meets the 5s display target.
                 setTimeout(() => { for (const p of pids) { try { process.kill(p, 'SIGKILL'); } catch {} } }, 800);
+                // Clear any stale code immediately so the UI can never show an
+                // expired code while the fresh one is being generated.
+                try { st2.pairingCode = null; st2.pairingCodeAt = null; st2.status = 'connecting'; fs.writeFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), JSON.stringify(st2)); } catch {}
             } catch {}
             return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~5 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
         }

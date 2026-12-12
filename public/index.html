@@ -193,10 +193,15 @@ async function poll(){
       show('pair'); $('#codeWrap').style.display='none';
       const until = st.rateLimitedUntil ? new Date(st.rateLimitedUntil).toLocaleTimeString() : 'in ~10 minutes';
       $('#codeHelp').textContent = 'WhatsApp is rate-limiting pairing codes (too many requests). A fresh code can be generated after ' + until + '.';
-    } else if (status === 'pairing' && st.pairingCode){
+    } else if (status === 'pairing' && st.pairingCode && (st.codeExpiresInSeconds ?? 0) > 0){
       show('pair'); $('#codeWrap').style.display='';
       $('#codeVal').textContent = st.pairingCode;
-      $('#codeHelp').textContent = 'Fresh code — expires in ' + (st.codeExpiresInSeconds ?? 60) + 's.';
+      $('#codeHelp').textContent = 'Fresh code — expires in ' + st.codeExpiresInSeconds + 's.';
+    } else if (status === 'pairing' && st.pairingCode){
+      // Stale code from a previous cycle — ignore it; fresh one is coming.
+      show('pair'); $('#codeWrap').style.display='';
+      $('#codeVal').textContent='····-····';
+      $('#codeHelp').textContent = 'Generating a fresh code…';
     } else if (status === 'pairing'){
       show('pair'); $('#codeWrap').style.display='';
       $('#codeVal').textContent='····-····';
