@@ -347,6 +347,11 @@ async function handleApi(req, res, pathname, body) {
         if (ownerNumber && number === ownerNumber) {
             const st2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
             if (st2.status === 'connected') return send(res, 200, { ok: true, status: 'connected', message: 'The owner bot is already connected.' });
+            // If a LIVE code already exists (<50s old), return it instantly —
+            // restarting the child would kill the pending pairing for nothing.
+            if (st2.status === 'pairing' && st2.pairingCode && st2.pairingCodeAt && (Date.now() - new Date(st2.pairingCodeAt).getTime()) < 50000) {
+                return send(res, 200, { ok: true, status: 'awaiting_pairing', pairingCode: st2.pairingCode, codeExpiresInSeconds: Math.max(0, 60 - Math.floor((Date.now() - new Date(st2.pairingCodeAt).getTime()) / 1000)), message: 'A fresh code is already active — enter it now (it is shown on the homepage).' });
+            }
             // WhatsApp rate-limit guard: don't restart the child if 4+ code requests
             // happened in 15 min — WhatsApp 429s them and no code can be generated.
             let recent = [];

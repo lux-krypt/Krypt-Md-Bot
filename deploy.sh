@@ -30,7 +30,7 @@ start() {
         echo "[$(date)] PAIRING_NUMBER set — restarting bot" >> "$LOG"
         rm -f "$APP_DIR/data/bot-status.json"
       fi
-      sleep 3
+      sleep 1
     done
   ) 9> "$LOCK" &
   echo $! > "$PIDFILE"
