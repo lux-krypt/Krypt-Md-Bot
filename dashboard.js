@@ -376,6 +376,9 @@ async function handleApi(req, res, pathname, body) {
                     } catch {}
                 }
                 for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch {} }
+                // Baileys cleanup can take ~2s on SIGTERM — escalate to SIGKILL
+                // after 800ms so the fresh code meets the 5s display target.
+                setTimeout(() => { for (const p of pids) { try { process.kill(p, 'SIGKILL'); } catch {} } }, 800);
             } catch {}
             return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~5 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
         }
