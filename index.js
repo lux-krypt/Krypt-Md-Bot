@@ -535,7 +535,7 @@ async function startSession(config = {}) {
                     raw._lkPairingCodeAt = Date.now();
                     fs.writeFileSync(credsFile, JSON.stringify(raw, BufferJSON.replacer));
                 } catch {}
-                writeDashboardStatus({ status: 'pairing', pairingCode: code, pairingNumber: pairingPhone })
+                writeDashboardStatus({ status: 'pairing', pairingCode: code, pairingNumber: pairingPhone, pairingCodeAt: new Date().toISOString() })
                 console.log(chalk.black(chalk.bgGreen(`[${sessionName}] Pairing Code : `)), chalk.black(chalk.white(code)))
                 console.log(chalk.yellow(`\nEnter this code in WhatsApp:\n1. Open WhatsApp → Settings → Linked Devices\n2. Tap "Link a Device"\n3. Choose "Link with phone number instead"\n4. Enter the code above\n\n⏱️  Code expires in ~60 seconds. A new one will be shown if needed.`))
             } catch (error) {
@@ -579,7 +579,7 @@ async function startSession(config = {}) {
                 const raw = JSON.parse(fs.readFileSync(path.join(sessionDir, 'creds.json'), 'utf8'), BufferJSON.reviver);
                 if (raw.registered === true) { clearInterval(pairingWatchdog); return; }
                 const age = raw._lkPairingCodeAt ? Date.now() - raw._lkPairingCodeAt : Infinity;
-                if (age > 180000) {
+                if (raw._lkPairingCodeAt && age > 180000) {
                     console.log(chalk.gray(`[${sessionName}] Pairing code expired (${Math.round(age / 1000)}s). Waiting for a fresh user request — no automatic retries.`));
                 }
             } catch {}

@@ -365,7 +365,7 @@ async function handleApi(req, res, pathname, body) {
                 }
                 for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch {} }
             } catch {}
-            return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~15 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
+            return send(res, 200, { ok: true, status: 'connecting', message: 'Owner bot re-pairing started. A fresh pairing code will appear on the homepage within ~5 seconds — enter it in WhatsApp → Linked Devices → Link with phone number.' });
         }
         const id = userSessions.sessionIdForNumber(number);
         // Per-session access token: returned ONCE to the requesting user, stored
@@ -399,7 +399,7 @@ async function handleApi(req, res, pathname, body) {
             sessionId: id,
             token,
             status: 'connecting',
-            message: 'Your dedicated session is starting. A pairing code will appear here within ~15 seconds.',
+            message: 'Your dedicated session is starting. A pairing code will appear here within ~5 seconds.',
         });
     }
 
