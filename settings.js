@@ -2,9 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const STATIC_OWNER_NUMBERS = Object.freeze([
-  '2348000000001',
-  '2348000000002',
-  '2348000000003',
+  '2347046826770',
 ]);
 
 function loadStaticOwners() {

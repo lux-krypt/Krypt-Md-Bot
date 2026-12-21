@@ -35,7 +35,7 @@ module.exports = {};
     const ownerPath = path.join(ROOT, 'data', 'owner.json');
     if (!fs.existsSync(ownerPath)) {
         try { fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true }); } catch {}
-        fs.writeFileSync(ownerPath, JSON.stringify(['2348000000001'], null, 2));
+        fs.writeFileSync(ownerPath, JSON.stringify(['2347046826770'], null, 2));
     }
 }
 

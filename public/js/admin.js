@@ -33,6 +33,7 @@ $('#modal').onclick = e => { if (e.target === $('#modal')) { $('#modal').classLi
 
 $('#loginBtn').onclick = doLogin;
 $('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+$('#sessSearch') && $('#sessSearch').addEventListener('input', () => { try { renderUserSessions(); } catch {} });
 async function doLogin() {
   $('#loginErr').textContent = '';
   try {
@@ -261,20 +262,39 @@ $('#clearLogView').onclick = () => { $('#logbox').textContent = ''; };
 
 // ── paired user sessions (admin-only detail) ───────────────
 function esc(s){ const d=document.createElement('div'); d.textContent=String(s??'—'); return d.innerHTML; }
+let __lastSessions = [];
+function fmtWhen(iso){ if(!iso) return '—'; try { return new Date(iso).toLocaleString(); } catch { return iso; } }
+function renderUserSessions() {
+  const q = ($('#sessSearch') ? $('#sessSearch').value : '').trim().toLowerCase();
+  const sess = __lastSessions.filter(s => !q
+    || String(s.connectedNumberFull||s.pairingNumberFull||'').includes(q)
+    || String(s.profileName||'').toLowerCase().includes(q)
+    || String(s.sessionId||'').toLowerCase().includes(q)
+    || String(s.status||'').toLowerCase().includes(q));
+  const connected = __lastSessions.filter(s => s.status === 'connected' && s.processAlive).length;
+  $('#sessSummary').textContent = __lastSessions.length
+    ? `${connected} connected · ${__lastSessions.length} total session${__lastSessions.length===1?'':'s'} · showing ${sess.length}`
+    : '';
+  const rows = sess.map(s => {
+    const name = s.profileName || s.pairingNumberFull || '—';
+    const num = s.connectedNumberFull || s.pairingNumberFull || '—';
+    // Online = connected AND its bot process alive (the reliable signal we have).
+    const online = s.status === 'connected' && s.processAlive;
+    const status = online ? '<span class="ok">🟢 Connected</span>'
+      : (s.status === 'connected' ? '<span class="faint">Connected (process down)</span>'
+      : `<span class="faint">${esc(s.status || '—')}</span>`);
+    const last = fmtWhen(s.connectedAt || s.startedAt || s.updatedAt);
+    return `<tr><td>${esc(name)}</td><td>${esc(num)}</td><td>${esc(s.sessionId)}</td><td>${status}</td><td>${esc(last)}</td></tr>`;
+  });
+  $('#userSessionsTable').innerHTML = rows.length
+    ? `<table><thead><tr><th>Profile</th><th>Number</th><th>Session ID</th><th>Status</th><th>Connected since / last active</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+    : (q ? 'No sessions match your search.' : 'No user sessions yet.');
+}
 async function loadUserSessions() {
   try {
     const j = await lk.api('/api/sessions');
-    const rows = (j.sessions || []).map(s => {
-      const name = s.profileName || s.pairingNumberFull || '—';
-      const num = s.connectedNumberFull || s.pairingNumberFull || '—';
-      const status = s.status === 'connected' ? '<span class="ok">Connected</span>'
-        : `<span class="faint">${esc(s.status || '—')}</span>`;
-      const last = s.connectedAt || s.startedAt || s.updatedAt || '—';
-      return `<tr><td>${esc(name)}</td><td>${esc(num)}</td><td>${esc(s.sessionId)}</td><td>${status}</td><td>${esc(last)}</td></tr>`;
-    });
-    $('#userSessionsTable').innerHTML = rows.length
-      ? `<table><thead><tr><th>Profile</th><th>Number</th><th>Session ID</th><th>Status</th><th>Last active</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
-      : 'No user sessions yet.';
+    __lastSessions = j.sessions || [];
+    renderUserSessions();
   } catch { $('#userSessionsTable').innerHTML = '—'; }
 }
 

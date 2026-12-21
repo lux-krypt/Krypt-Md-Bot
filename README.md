@@ -34,6 +34,8 @@ cp .env.example .env         # set PAIRING_NUMBER=<your WhatsApp number>
 
 That's it. On first boot the app auto-generates `config.js` and `data/owner.json` — no manual setup files. Open the dashboard, enter your number, and a pairing code appears in ~3 seconds. Enter it in WhatsApp: **Settings → Linked Devices → Link a Device → Link with phone number instead**.
 
+**Primary owner / admin:** `2347046826770` is the permanent bot owner, configured in `data/owner.json` (runtime), `settings.js` (`STATIC_OWNER_NUMBERS`) and `.env` (`OWNER_NUMBERS`). The primary owner keeps access to **all commands in both PUBLIC and PRIVATE mode** — enforced server-side in `lib/isOwner.js`, not just shown in the menu. Owner-only mode switches (`​.public` / `​.private`) can only be run by the primary owner or a session's pairing owner.
+
 To run under systemd instead, see `scripts/lux-krypt-dashboard.service`.
 
 ---

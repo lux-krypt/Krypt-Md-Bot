@@ -222,6 +222,10 @@ async function handleApi(req, res, pathname, body) {
         const userCount = Object.keys(us).length;
         const activeUsers = Object.values(us).filter(v => v && typeof v === 'object' && Object.keys(v).length).length;
         const sessionsJ = readJ('sessions.json');
+        // Real connected-user totals from the per-user session registry
+        const sessIds = userSessions.listSessionIds();
+        const sessStates = sessIds.map(id => { try { return userSessions.adminSessionState(id); } catch { return null; } }).filter(Boolean);
+        const connectedUsers = sessStates.filter(s => s.status === 'connected' && s.processAlive).length;
         const warnings = readJ('warnings.json') || {};
         const banned = readJ('banned.json');
         const st = readStatus();
@@ -263,6 +267,8 @@ async function handleApi(req, res, pathname, body) {
             chats,
             users: userCount,
             activeUsers,
+            connectedUsers,
+            totalSessions: sessStates.length,
             savedSessions: sessionsJ && typeof sessionsJ === 'object' ? Object.keys(sessionsJ).length : (Array.isArray(sessionsJ) ? sessionsJ.length : 0),
             warnings: typeof warnings === 'object' ? Object.keys(warnings).length : 0,
             bannedUsers: Array.isArray(banned) ? banned.length : (banned && typeof banned === 'object' ? Object.keys(banned).length : 0),

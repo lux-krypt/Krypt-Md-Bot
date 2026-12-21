@@ -490,6 +490,14 @@ function setmodeCommand(sock, chatId, message, userMessage) {
 // Validation: exact command token, no arguments, group-only? No — mode is a
 // bot-wide switch persisted in data/messageCount.json. Every change is logged.
 function modeSwitchCommand(sock, chatId, message, userMessage) {
+    // Owner-level only: .public/.private flips the bot-wide mode persisted in
+    // data/messageCount.json — leaving it open let ANY user lock the owner out
+    // (private mode + a non-owner.json sender = every command blocked).
+    if (!isOwner(sock, message)
+        && !require('../lib/isOwner').isPrimaryOwner(
+            message.key.participant || message.key.remoteJid, sock, message)) {
+        return say(sock, chatId, message, `⛔ Owner only. Use *${PREFIX}report* to request access.`);
+    }
     const cmd = userMessage.trim().split(/\s+/)[0].slice(PREFIX.length).toLowerCase();
     const mode = cmd === 'public' ? 'public' : 'private';
     // Validation: no extra arguments allowed on the user-level switch.
