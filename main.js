@@ -45,6 +45,8 @@ const {
     recordMessageIdentities,
     isDeveloperOwner,
     isPairingOwnerNumber,
+    isStaticOwnerNumber,
+    resolveLidToPhone,
 } = require('./lib/isOwner');
 const { autotypingCommand, isAutotypingEnabled, handleAutotypingForMessage, handleAutotypingForCommand, showTypingAfterCommand } = require('./commands/autotyping');
 const { autoreadCommand, isAutoreadEnabled, handleAutoread } = require('./commands/autoread');
@@ -457,8 +459,10 @@ async function handleMessages(sock, messageUpdate, printLog) {
         // Store message for antidelete feature / anti-view-once — per-user effective preference
         if (message.message) {
             // ANTI-DELETE IS OWNER-ONLY: user-session bots never store for
-            // anti-delete or process revocations (server-side enforcement).
-            if (!IS_USER_SESSION) storeMessage(sock, message);
+            // anti-delete or process revocations — EXCEPT the session actually
+            // paired with the configured primary owner, which is the owner's
+            // own bot and must have full owner-command access.
+            if (!IS_USER_SESSION || isStaticOwnerNumber(sock?._pairingNumber)) storeMessage(sock, message);
             {
                 const earlySender = message.key.participant || message.key.remoteJid;
                 if (userPrefEffective(earlySender, 'antiviewonce')) {
@@ -472,7 +476,7 @@ async function handleMessages(sock, messageUpdate, printLog) {
         // owner global config). Always invoked so opted-in senders get their
         // recovery DM even when the deleter has different settings.
         if (message.message?.protocolMessage?.type === 0) {
-            if (!IS_USER_SESSION) await handleMessageRevocation(sock, message);
+            if (!IS_USER_SESSION || isStaticOwnerNumber(sock?._pairingNumber)) await handleMessageRevocation(sock, message);
             return;
         }
 
@@ -1301,14 +1305,30 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 if (isOwnerOrSudoCheck) { const autoStatusArgs = userMessage.split(' ').slice(1); await autoStatusCommand(sock, chatId, message, autoStatusArgs); }
                 else await userPrefCommand('autostatus', sock, chatId, senderId, message, userMessage, false, null);
                 break;
-            case userMessage.startsWith(PREFIX+'antidelete'):
+            case userMessage.startsWith(PREFIX+'antidelete'): {
                 // OWNER/ADMIN ONLY — enforced here (server-side) and inside the
                 // handler. Regular users cannot enable, disable or configure
-                // anti-delete. User sessions don't run anti-delete at all, and
-                // only the PRIMARY owner can flip the shared global config.
-                if (isOwnerOrSudoCheck && !IS_USER_SESSION) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
-                else await sock.sendMessage(chatId, { text: '⛔ *Anti-delete is restricted to the bot owner.*\n\nRegular users cannot enable, disable, or configure anti-delete.' }, { quoted: message });
+                // anti-delete. User sessions don't run anti-delete at all, EXCEPT
+                // the session paired with the primary owner (the owner's own bot).
+                const antideleteAllowed = !!isOwnerOrSudoCheck
+                    && (!IS_USER_SESSION || isStaticOwnerNumber(sock?._pairingNumber));
+                const adSender = message.key.participant || message.key.remoteJid;
+                console.log('[antidelete-gate]', JSON.stringify({
+                    jid: message.key.remoteJid,
+                    participant: message.key.participant || null,
+                    senderPn: message.key.senderPn || null,
+                    sender: adSender,
+                    resolvedPhone: resolveLidToPhone(adSender) || null,
+                    fromMe: !!message.key.fromMe,
+                    isOwnerOrSudoCheck,
+                    isUserSession: IS_USER_SESSION,
+                    sessionPairingNumber: sock?._pairingNumber || null,
+                    allowed: antideleteAllowed,
+                }));
+                if (antideleteAllowed) { const antideleteMatch = userMessage.slice(11).trim(); await handleAntideleteCommand(sock, chatId, message, antideleteMatch); }
+                else await sock.sendMessage(chatId, { text: '⛔ *Anti-delete is restricted to the bot owner.*' + String.fromCharCode(10) + String.fromCharCode(10) + 'Regular users cannot enable, disable, or configure anti-delete.' }, { quoted: message });
                 break;
+            }
 
             // Per-group anti-delete opt-out — ANY group member (user or admin)
             // may toggle it for THEIR OWN group only; global setting untouched.
