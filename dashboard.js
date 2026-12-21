@@ -623,7 +623,7 @@ async function handleApi(req, res, pathname, body) {
         return send(res, 200, {
             prefix: cfg.BOT_PREFIX || '.',
             botOwner: cfg.BOT_OWNER || 'Lux Krypt Md',
-            botPackname: cfg.BOT_PACKNAME || 'Frannzi Lux DA Techmind',
+            botPackname: cfg.BOT_PACKNAME || 'Lux Krypt Md',
             connectedNumber: readStatus().connectedNumber || null,
             status: readStatus().status || null,
         });

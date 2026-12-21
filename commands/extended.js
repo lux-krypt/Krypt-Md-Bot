@@ -631,29 +631,6 @@ async function rotateCommand(sock, chatId, message, userMessage) {
 // visual-only (image/webp/video). We therefore implement an honest compatible
 // alternative: an image "audio sticker card" branded *Lux Krypt* paired with the
 // audio itself as a voice note. We do NOT claim a native audio sticker.
-async function sendAudioSticker(sock, chatId, message, audioBuf, title) {
-    const card = Buffer.from(`<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-  <rect width="512" height="512" rx="48" fill="#0a0f1e"/>
-  <circle cx="256" cy="210" r="86" fill="none" stroke="#3b82f6" stroke-width="10"/>
-  <circle cx="256" cy="210" r="34" fill="#3b82f6"/>
-  <text x="256" y="352" text-anchor="middle" font-family="monospace" font-size="30" fill="#ffffff">⌬ LUX KRYPT</text>
-  <text x="256" y="400" text-anchor="middle" font-family="monospace" font-size="22" fill="#93b4f8">${(title || 'audio sticker').slice(0, 24)}</text>
-  <text x="256" y="448" text-anchor="middle" font-family="monospace" font-size="16" fill="#64748b">audio message attached</text>
-</svg>`);
-    await sock.sendMessage(chatId, { sticker: await sharp(card).resize(512, 512).webp().toBuffer(), packname: 'Frannzi Lux DA Techmind', author: 'Frannzi Lux DA Techmind' }, { quoted: message });
-    await sock.sendMessage(chatId, { audio: audioBuf, mimetype: 'audio/mpeg', ptt: true }, { quoted: message });
-}
-
-async function audiostickerCommand(sock, chatId, message, userMessage) {
-    const buf = await downloadQuoted(sock, message);
-    if (!buf || !quotedMedia(message)) return say(sock, chatId, message, `⚠ Reply to an *audio/voice note* with *${PREFIX}audiosticker [title]*.`);
-    const title = userMessage.slice((PREFIX + 'audiosticker').length).trim() || 'Lux Krypt audio';
-    await say(sock, chatId, message, `ℹ WhatsApp has no native audio sticker type. Sending a *Lux Krypt* audio sticker card + the audio as a voice note instead.`);
-    await sendAudioSticker(sock, chatId, message, buf, title);
-}
-
-const stickeraudioCommand = audiostickerCommand;
-const createaudioCommand = audiostickerCommand;
 
 async function audioinfoCommand(sock, chatId, message) {
     const qm = quotedMedia(message);
@@ -873,9 +850,8 @@ module.exports = {
     autoreplyCommand, setwelcomeCommand, setgoodbyeCommand, plugininfoCommand,
     weeklyCommand, claimCommand,
     compressCommand, rotateCommand,
-    audiostickerCommand, stickeraudioCommand, createaudioCommand, audioinfoCommand,
+    audioinfoCommand,
     alwaysonlineCommand,
     reportCommand, confirmCommand, massreactCommand, masspollCommand, masspollSend,
 };
 module.exports.AI_ROUTED = AI_ROUTED;
-module.exports.sendAudioSticker = sendAudioSticker;

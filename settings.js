@@ -20,7 +20,7 @@ function loadStaticOwners() {
 const ownerNumbers = Object.freeze(loadStaticOwners());
 
 const settings = {
-  packname: process.env.BOT_PACKNAME || 'Frannzi Lux DA Techmind',
+  packname: process.env.BOT_PACKNAME || 'Lux Krypt Md',
   prefix: (process.env.BOT_PREFIX || '.').trim(),
   botName: "Lux Krypt Md",
   sessionName: "Lux Krypt",   // per-instance display name (shown in greetings + $bots)

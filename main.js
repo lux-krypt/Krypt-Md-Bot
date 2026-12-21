@@ -2019,8 +2019,6 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 await X.compressCommand(sock, chatId, message); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'rotate'):
                 await X.rotateCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
-            case userMessage.startsWith(PREFIX+'audiosticker') || userMessage.startsWith(PREFIX+'stickeraudio') || userMessage.startsWith(PREFIX+'createaudio'):
-                await X.audiostickerCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'audioinfo'):
                 await X.audioinfoCommand(sock, chatId, message); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'alwaysonline'):

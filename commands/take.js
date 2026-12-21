@@ -14,7 +14,7 @@ async function takeCommand(sock, chatId, message, args) {
         }
 
         // Get the packname from args or use default
-        const packname = args.join(' ') || 'Frannzi Lux DA Techmind';
+        const packname = args.join(' ') || require('../settings').packname || 'Lux Krypt Md';
 
         try {
             // Download the sticker

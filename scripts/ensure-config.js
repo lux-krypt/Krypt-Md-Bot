@@ -26,7 +26,7 @@ function ensure() {
 global.botname = ${JSON.stringify(process.env.BOT_NAME || env.NAME || 'Lux Krypt Md')};
 global.themeemoji = ${JSON.stringify(process.env.BOT_THEME_EMOJI || '•')};
 global.phoneNumber = ${JSON.stringify(String(process.env.PAIRING_NUMBER || env.PAIRING_NUMBER || '').replace(/\D/g, ''))};
-global.packname = ${JSON.stringify(process.env.BOT_PACKNAME || 'Frannzi Lux DA Techmind')};
+global.packname = ${JSON.stringify(process.env.BOT_PACKNAME || 'Lux Krypt Md')};
 global.ytch = ${JSON.stringify(process.env.BOT_YT_CHANNEL || 'Lux Krypt Md')};
 module.exports = {};
 `);
