@@ -345,7 +345,8 @@ async function handleApi(req, res, pathname, body) {
         // auto-archive fix) requests a code that appears in bot-status.json.
         const ownerNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
         if (ownerNumber && number === ownerNumber) {
-            const st2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {};
+            let st2 = {};
+            try { st2 = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), 'utf8')) || {}; } catch { /* fresh deploy — no status yet */ }
             if (st2.status === 'connected') return send(res, 200, { ok: true, status: 'connected', message: 'The owner bot is already connected.' });
             // If a LIVE code already exists (<50s old), return it instantly —
             // restarting the child would kill the pending pairing for nothing.
@@ -377,8 +378,9 @@ async function handleApi(req, res, pathname, body) {
                 }
                 for (const p of pids) { try { process.kill(p, 'SIGTERM'); } catch {} }
                 // Baileys cleanup can take ~2s on SIGTERM — escalate to SIGKILL
-                // after 800ms so the fresh code meets the 5s display target.
-                setTimeout(() => { for (const p of pids) { try { process.kill(p, 'SIGKILL'); } catch {} } }, 800);
+                // after 300ms so the fresh code meets the 5s display target
+                // (creds are saved on every code issuance, nothing is lost).
+                setTimeout(() => { for (const p of pids) { try { process.kill(p, 'SIGKILL'); } catch {} } }, 300);
                 // Clear any stale code immediately so the UI can never show an
                 // expired code while the fresh one is being generated.
                 try { st2.pairingCode = null; st2.pairingCodeAt = null; st2.status = 'connecting'; fs.writeFileSync(path.join(APP_DIR, 'data', 'bot-status.json'), JSON.stringify(st2)); } catch {}
@@ -441,17 +443,28 @@ async function handleApi(req, res, pathname, body) {
         const st = userSessions.readSessionStatus(id);
         const number = (st && st.pairingNumber) || '';
         if (!number) return send(res, 404, { error: 'Unknown session — request a new pairing code from the start.' });
-        // If a LIVE code already exists, return it — restarting would kill the
-        // pending pairing the user may be about to enter on their phone.
-        const cur = userSessions.publicSessionState(id);
-        if (cur.status === 'awaiting_pairing' && cur.pairingCode) {
-            return send(res, 200, { ok: true, status: 'awaiting_pairing', pairingCode: cur.pairingCode, codeExpiresInSeconds: cur.codeExpiresInSeconds });
+        // If a LIVE code already exists (<50s old), return it — restarting would
+        // kill the pending pairing the user may be about to enter on their phone.
+        // NOTE: check the RAW status here (publicSessionState nulls the code for
+        // unauthenticated internal calls, which made this branch unreachable and
+        // caused every re-click to kill a pending pairing).
+        let cur = {};
+        try { cur = userSessions.readSessionStatus(id) || {}; } catch {}
+        const curCodeAge = cur.pairingCodeAt ? Date.now() - new Date(cur.pairingCodeAt).getTime() : Infinity;
+        if (cur.pairingCode && curCodeAge < 50000) {
+            return send(res, 200, { ok: true, status: 'awaiting_pairing', pairingCode: cur.pairingCode, codeExpiresInSeconds: Math.max(0, 60 - Math.floor(curCodeAge / 1000)) });
         }
+        // Stale code — clear it NOW so the UI shows "generating" instead of a dead code.
+        try {
+            userSessions.writeSessionStatus(id, { pairingCode: null, pairingCodeAt: null, status: 'connecting' });
+        } catch {}
         try { fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-click-${id}.json`), JSON.stringify({ ts: Date.now() })); } catch {}
         try { fs.writeFileSync(path.join(APP_DIR, 'data', `pairing-requests-${id}.json`), JSON.stringify({ times: [] }, null, 2)); } catch {}
         // A fresh code needs a fresh socket — restart ONLY this session's process.
+        // 300ms (not 1500ms): the fresh code must meet the 5s display target and
+        // the old child's socket release does not block the new one.
         userSessions.stopSession(id);
-        setTimeout(() => userSessions.startSession(id, number), 1500);
+        setTimeout(() => userSessions.startSession(id, number), 300);
         return send(res, 200, { ok: true, status: 'connecting' });
     }
 

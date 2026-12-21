@@ -22,30 +22,31 @@ AI chat & image generation · Movie & anime streaming/download · YouTube, TikTo
 
 ---
 
-## Quick Start
+## Quick Start (turnkey)
 
 ```bash
-git clone https://github.com/your-github-username/lux-krypt-md.git
-cd lux-krypt-md
-npm install
-cp .env.example .env        # fill in OWNER_NUMBER and SESSION_ID
-node index.js
+git clone https://github.com/lux-krypt/Krypt-Md-Bot.git
+cd Krypt-Md-Bot
+npm install                  # all dependencies, no global installs needed
+cp .env.example .env         # set PAIRING_NUMBER=<your WhatsApp number>
+./deploy.sh start-all        # bot + web dashboard (http://<host>:8600)
 ```
+
+That's it. On first boot the app auto-generates `config.js` and `data/owner.json` — no manual setup files. Open the dashboard, enter your number, and a pairing code appears in ~3 seconds. Enter it in WhatsApp: **Settings → Linked Devices → Link a Device → Link with phone number instead**.
+
+To run under systemd instead, see `scripts/lux-krypt-dashboard.service`.
 
 ---
 
 ## Pairing Your WhatsApp Number
 
-**Use the pairing flow (see below) — no QR code, no command line needed:**
-
-### 🔗 Session site (upstream service) [darabot-session.onrender.com](https://darabot-session.onrender.com)
-
-1. Open the link above
-2. Enter your WhatsApp number with country code (e.g. `2348000000003`)
-3. A **pairing code** will appear — enter it in WhatsApp:
+1. Open the dashboard (`http://<host>:8600`)
+2. Enter your WhatsApp number with country code (e.g. `2348012345678`)
+3. A **pairing code** appears within ~5 seconds — enter it in WhatsApp:
    **Settings → Linked Devices → Link a Device → Link with phone number instead**
-4. Your `SESSION_ID` is sent directly to your WhatsApp
-5. Paste it into your `.env` file
+4. Each user gets their own dedicated, isolated bot session; sessions persist across restarts.
+
+> Pairing codes are WhatsApp-rate-limited (~4 requests / 15 min per number). The dashboard surfaces the cooldown honestly instead of showing a dead code.
 
 ---
 
@@ -54,8 +55,8 @@ node index.js
 Copy `.env.example` → `.env` and fill in:
 
 ```env
-OWNER_NUMBER=2348000000003   # your number — no + or spaces, country code included
-SESSION_ID=                  # paste from the session generator
+PAIRING_NUMBER=2348012345678   # the WhatsApp account pairing this instance
+DASHBOARD_ADMIN_HASH=          # sha256 of the admin password (for the /admin panel)
 ```
 
 > `.env` is gitignored — never pushed to GitHub, never touched by `.update`.
@@ -64,9 +65,9 @@ SESSION_ID=                  # paste from the session generator
 
 ## Session Persistence
 
-Once `SESSION_ID` is set, the bot restores your session automatically on every restart — including after `.update`. No re-pairing needed.
+Sessions live in `session/` (owner) and `sessions/` (per-user), plus `data/` for state. They survive restarts, redeploys and `./deploy.sh restart` — no re-pairing needed as long as those directories are kept.
 
-To start fresh: delete `session/`, clear `SESSION_ID=` in `.env`, run the generator again.
+To start fresh for one user: use the dashboard's logout, or delete that session's folder under `sessions/`. Never delete `session/` or `data/` unless resetting the entire deployment.
 
 ---
 

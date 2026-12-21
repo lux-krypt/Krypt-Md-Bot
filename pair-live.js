@@ -20,7 +20,7 @@ function writeStatus(patch) {
   } catch {}
 }
 (async () => {
-  const { version } = await fetchLatestBaileysVersion();
+  const { version } = await require('./lib/baileysVersion').getVersion();
   const start = async () => {
   // Clear a STALE pairing attempt (>55s) from unregistered creds before connecting;
   // a fresh pending code is kept so the phone attempt stays valid.
@@ -63,7 +63,7 @@ function writeStatus(patch) {
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect } = u;
     if (connection) log(`connection: ${connection} (code=${lastDisconnect?.error?.output?.statusCode ?? '-'})`);
-    if (connection === 'connecting' && !global.req) { global.req = true; setTimeout(request, 3000); }
+    if (connection === 'connecting' && !global.req) { global.req = true; setTimeout(request, 300); }
     if (connection === 'open') {
       writeStatus({ status: 'connected', connectedNumber: (sock.user?.id||'').split(':')[0].split('@')[0].replace(/\D/g,''), connectedAt: new Date().toISOString(), pairingCode: null });
       log('*** DEVICE LINKED — CONNECTION OPEN. SESSION REGISTERED. ***');

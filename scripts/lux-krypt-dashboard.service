@@ -1,0 +1,19 @@
+[Unit]
+Description=Lux Krypt Md — WhatsApp bot web dashboard (multi-user pairing)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# EDIT: absolute path to your clone of this repository
+WorkingDirectory=/opt/Krypt-Md-Bot
+ExecStart=/usr/bin/node /opt/Krypt-Md-Bot/dashboard.js
+Environment=NODE_ENV=production
+# Secrets live in .env (PAIRING_NUMBER, DASHBOARD_ADMIN_HASH, ...); never commit it.
+Restart=always
+RestartSec=2
+# Sessions/state persist in session/, sessions/ and data/ inside WorkingDirectory.
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

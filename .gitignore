@@ -61,3 +61,5 @@ cf-dns-audit-201.csv
 
 revoked-*/
 *-watch.html
+.dashboard.lock
+.dashboard.pid

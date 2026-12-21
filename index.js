@@ -1,6 +1,8 @@
 // Start capturing console output into the in-memory log buffer ASAP
 require('dotenv').config();
 require('./lib/logger');
+// Fresh-deploy bootstrap: config.js + data/owner.json (gitignored but required)
+try { require('./scripts/ensure-config'); } catch (e) { console.error('ensure-config failed:', e.message); }
 
 /**
  * Lux Krypt MdMD- A WhatsApp Bot
@@ -132,7 +134,8 @@ setInterval(() => {
 // Only PAIRING_NUMBER identifies the account that owns this bot instance.
 // OWNER_NUMBER is reserved for developer-only commands and is never a pairer.
 let phoneNumber = (process.env.PAIRING_NUMBER || '').replace(/\D/g, '')
-let owner = JSON.parse(fs.readFileSync('./data/owner.json'))
+let owner = []
+try { owner = JSON.parse(fs.readFileSync('./data/owner.json')) } catch { /* fresh deploy — no owner file yet */ }
 
 global.botname = "Lux Krypt Md"
 global.themeemoji = "•"
@@ -276,7 +279,7 @@ async function startSession(config = {}) {
     console.log(chalk.cyan(`[${sessionName}] Starting session (dir: ${sessionDir})…`));
 
     try {
-        let { version, isLatest } = await fetchLatestBaileysVersion()
+        let { version, isLatest } = await require('./lib/baileysVersion').getVersion()
         // Ensure session dir exists (gitignored, so absent on fresh deploys)
         if (!fs.existsSync(sessionDir)) fs.mkdirSync(sessionDir, { recursive: true });
         // Restore creds from the configured env var (SESSION_ID for primary, BOT_N_SESSION for extras)

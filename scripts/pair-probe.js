@@ -25,7 +25,7 @@ function writeStatus(patch) {
   } catch {}
 }
 (async () => {
-  const { version } = await fetchLatestBaileysVersion();
+  const { version } = await require('../lib/baileysVersion').getVersion();
   const start = async () => {
     try {
       const { BufferJSON } = require('@whiskeysockets/baileys');
