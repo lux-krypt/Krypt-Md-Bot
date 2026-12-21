@@ -501,16 +501,22 @@ async function handleMessages(sock, messageUpdate, printLog) {
             return _cachedSenderIsOwnerOrSudo;
         };
 
-        // Handle interactive menu selections (list messages + native-flow
-        // interactive responses). Row ids route through lib/interactiveMenu.
+        // Handle interactive menu selections: Baileys getInteractiveResponse()
+        // parses native-flow quick-reply / list responses; legacy
+        // listResponseMessage selectedRowId kept for older payloads.
         {
-            let menuRowId = message.message?.listResponseMessage?.singleSelectReply?.selectedRowId || '';
+            let menuRowId = '';
+            try {
+                const resp = require('@whiskeysockets/baileys').getInteractiveResponse(message);
+                menuRowId = resp?.id || resp?.selectedRowId || '';
+            } catch { /* not an interactive response */ }
             if (!menuRowId) {
                 try {
                     const nj = message.message?.interactiveResponseMessage?.nativeFlowResponseJson;
                     if (nj) menuRowId = JSON.parse(nj)?.interactiveReply?.id || '';
                 } catch { /* not an interactive response */ }
             }
+            if (!menuRowId) menuRowId = message.message?.listResponseMessage?.singleSelectReply?.selectedRowId || '';
             if (menuRowId) {
                 const handled = await require('./lib/interactiveMenu').handleMenuSelection(sock, chatId, message, menuRowId);
                 if (handled) return;
