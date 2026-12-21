@@ -8,6 +8,12 @@ const { downloadContentFromMessage, downloadMediaMessage } = require('@whiskeyso
 // rc14 helper: try downloadMediaMessage first (handles re-upload of expired URLs),
 // fall back to stream-based downloadContentFromMessage for fresh media.
 async function dlBuffer(mediaObj, mediaType, sock) {
+    // Some protocol/transition messages carry a media container without a
+    // mediaKey; Baileys cannot derive keys from an empty one (thousands of
+    // noisy stack traces). Skip those — the text/placeholder still stores.
+    if (!mediaObj || !mediaObj.mediaKey) {
+        throw new Error('no media key on this message (not recoverable media)');
+    }
     try {
         const fakeMsg = { message: { [`${mediaType}Message`]: mediaObj } };
         const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}, {
@@ -335,7 +341,8 @@ From: @${senderName}`,
         }
 
     } catch (err) {
-        console.error('storeMessage error:', err);
+        if (!/no media key/.test(err.message)) console.error('storeMessage error:', err);
+        else console.log('[antidelete-store] media skip:', err.message);
     }
 }
 
