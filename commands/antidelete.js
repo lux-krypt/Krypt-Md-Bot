@@ -1,4 +1,5 @@
 const PREFIX = require('../settings').prefix || '.';
+const { isStaticOwnerNumber, resolveLidToPhone } = require('../lib/isOwner');
 const fs = require('fs');
 const path = require('path');
 const { tmpdir } = require('os');
@@ -23,6 +24,31 @@ async function dlBuffer(mediaObj, mediaType, sock) {
 const { writeFile } = require('fs/promises');
 
 const messageStore = new Map();
+// Persistence: survive restarts (text + media refs). Capped and TTL'd.
+const STORE_PATH = path.join(__dirname, '../data/antidelete-store.json');
+const STORE_MAX = 300;
+const STORE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+(function loadStore() {
+    try {
+        const arr = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
+        const now = Date.now();
+        for (const [id, e] of Object.entries(arr)) {
+            if (now - new Date(e.timestamp).getTime() > STORE_TTL_MS) continue;
+            if (e.mediaPath && !fs.existsSync(e.mediaPath)) { e.mediaType = ''; e.mediaPath = ''; }
+            messageStore.set(id, e);
+        }
+        console.log(`[antidelete] Restored ${messageStore.size} stored messages from disk`);
+    } catch { /* first boot or empty */ }
+})();
+function persistStore() {
+    try {
+        const obj = {};
+        for (const [id, e] of messageStore.entries()) obj[id] = e;
+        fs.writeFileSync(STORE_PATH, JSON.stringify(obj));
+    } catch (err) { console.error('[antidelete] persist failed:', err.message); }
+}
+// Ids of recovery notifications we sent — deleting one must not re-trigger recovery (loop guard).
+const recoverySentIds = new Set();
 const CONFIG_PATH = path.join(__dirname, '../data/antidelete.json');
 const TEMP_MEDIA_DIR = path.join(__dirname, '../tmp');
 
@@ -176,10 +202,12 @@ async function storeMessage(sock, message) {
 
         if (!message.key?.id) return;
 
-        // ANTI-DELETE IS OWNER-ONLY: user-session bots never capture for
-        // anti-delete (server-side enforcement, not just menu hiding). They
-        // still store view-once media, which is a separate feature.
-        if (process.argv.includes('--user-session') && !isViewOnceContent(message)) return;
+        // ANTI-DELETE IS OWNER-ONLY: ordinary user-session bots never capture
+        // for anti-delete (server-side enforcement). The session paired with
+        // the configured PRIMARY OWNER is the owner's own bot and captures
+        // like the main session. View-once capture stays a separate feature.
+        const isPrimaryOwnerSession = isStaticOwnerNumber(sock?._pairingNumber);
+        if (process.argv.includes('--user-session') && !isPrimaryOwnerSession && !isViewOnceContent(message)) return;
 
         const messageId = message.key.id;
         const sender = message.key.participant || message.key.remoteJid;
@@ -188,7 +216,12 @@ async function storeMessage(sock, message) {
         // personal antidelete preference. Opted-out senders (override OFF with
         // global OFF) are not captured at all.
         const mine = userSettings.get(sender, 'antidelete');
-        if (!config.enabled && mine !== true) return;
+        const resolvedSender = resolveLidToPhone(sender);
+        if (!config.enabled && mine !== true) {
+            console.log(`[antidelete-store] skipped (off): id=${messageId} sender=${sender} senderPn=${message.key.senderPn || '-'} resolved=${resolvedSender || '-'} chat=${message.key.remoteJid}`);
+            return;
+        }
+        console.log(`[antidelete-store] stored: id=${messageId} sender=${sender} senderPn=${message.key.senderPn || '-'} resolved=${resolvedSender || '-'} chat=${message.key.remoteJid} type=${message.message?.conversation ? 'text' : Object.keys(message.message || {})[0]}`);
 
         let content = '';
         let mediaType = '';
@@ -271,9 +304,13 @@ async function storeMessage(sock, message) {
             mimetype,
             fileName,
             sender,
+            senderPn: message.key.senderPn || null,
+            fromMe: !!message.key.fromMe,
+            chat: message.key.remoteJid,
             group: message.key.remoteJid.endsWith('@g.us') ? message.key.remoteJid : null,
             timestamp: new Date().toISOString()
         });
+        persistStore();
 
         // Anti-ViewOnce: forward immediately to owner if captured
         if (isViewOnce && mediaType && fs.existsSync(mediaPath)) {
@@ -307,6 +344,8 @@ From: @${senderName}`,
 // account, i.e. Lux Krypt MD), not to the owner. The original sender's
 // effective preference (personal override, else the owner's global config)
 // decides whether the recovery DM is sent.
+function cleanJidId(jid) { return String(jid || '').split(':')[0].split('@')[0]; }
+
 async function handleMessageRevocation(sock, revocationMessage, _legacyArg = undefined) {
     try {
         const config = loadAntideleteConfig();
@@ -315,8 +354,25 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         const messageId = revocationMessage.message.protocolMessage.key.id;
         const deletedBy = revocationMessage.participant || revocationMessage.key.participant || revocationMessage.key.remoteJid;
         const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+        // LID normalization: the deleter may be keyed by @lid; resolve to the
+        // real phone for matching and display.
+        const deletedByResolved = resolveLidToPhone(deletedBy) || deletedBy;
+        const botJid = cleanJidId(sock.user.id);
+        const botLid = cleanJidId(sock.user.lid);
+        const deletedByClean = cleanJidId(deletedByResolved);
+        const isSelfDeletion = deletedByClean === botJid || (botLid && deletedByClean === botLid);
 
-        if (deletedBy.includes(sock.user.id) || deletedBy === ownerNumber) return;
+        console.log(`[antidelete-revoke] id=${messageId} deletedBy=${deletedBy} resolved=${deletedByResolved} chat=${revocationMessage.key.remoteJid} fromMe=${!!revocationMessage.key.fromMe} stored=${messageStore.has(messageId)}`);
+
+        // Skip when the BOT's own sent message was deleted (loop guard) — but
+        // the OWNER deleting their OWN message is a real deletion the owner
+        // wants recovered, so only skip bot-authored originals.
+        if (recoverySentIds.has(messageId)) {
+            console.log(`[antidelete] Skipping recovery of our own recovery notification ${messageId}`);
+            return;
+        }
+        const originalPre = messageStore.get(messageId);
+        if (isSelfDeletion && (!originalPre || originalPre.fromMe)) return;
 
         const original = messageStore.get(messageId);
         if (!original || !original.sender) {
@@ -362,7 +418,7 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         });
 
         let text = `*🔰 ANTIDELETE RECOVERY 🔰*\n\n` +
-            `*🗑️ Deleted By:* @${deletedBy.split('@')[0]}\n` +
+            `*🗑️ Deleted By:* @${deletedByResolved.split('@')[0]}\n` +
             `*👤 Original Sender:* @${senderName}\n` +
             `*📱 Number:* ${sender}\n` +
             `*🕒 Time:* ${time}\n`;
@@ -374,10 +430,11 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         }
 
         try {
-            await sock.sendMessage(recipient, {
+            const sentRecovery = await sock.sendMessage(recipient, {
                 text,
-                mentions: [deletedBy, sender]
+                mentions: [deletedByResolved, sender]
             });
+            if (sentRecovery?.key?.id) recoverySentIds.add(sentRecovery.key.id);
         } catch (dmErr) {
             console.error(`[antidelete] Failed to deliver recovery to ${recipient}: ${dmErr.message}`);
             return;

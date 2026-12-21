@@ -476,6 +476,9 @@ async function handleMessages(sock, messageUpdate, printLog) {
         // owner global config). Always invoked so opted-in senders get their
         // recovery DM even when the deleter has different settings.
         if (message.message?.protocolMessage?.type === 0) {
+            // Record the deleter's lid↔phone pair BEFORE resolving them —
+            // revocations arrive before the generic identity recording below.
+            recordMessageIdentities(sock, message);
             if (!IS_USER_SESSION || isStaticOwnerNumber(sock?._pairingNumber)) await handleMessageRevocation(sock, message);
             return;
         }

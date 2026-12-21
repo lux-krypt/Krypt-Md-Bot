@@ -63,3 +63,4 @@ revoked-*/
 *-watch.html
 .dashboard.lock
 .dashboard.pid
+data/antidelete-store.json
