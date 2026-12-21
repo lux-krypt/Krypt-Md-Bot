@@ -42,6 +42,7 @@ const isOwnerOrSudo = require('./lib/isOwner');
 const { isPrimaryOwner } = require('./lib/isOwner');
 const {
     isAuthorizedOwnerSession,
+    recordMessageIdentities,
     isDeveloperOwner,
     isPairingOwnerNumber,
 } = require('./lib/isOwner');
@@ -477,6 +478,9 @@ async function handleMessages(sock, messageUpdate, printLog) {
 
         const chatId = message.key.remoteJid;
         const senderId = message.key.participant || message.key.remoteJid;
+        // Persist @lid↔phone identity pairs so owner checks resolve LID-keyed
+        // senders (WhatsApp LID migration keys even private chats by LID).
+        recordMessageIdentities(sock, message);
         const isGroup = chatId.endsWith('@g.us');
         const senderIsSudo = await isSudo(senderId);
         // senderIsOwnerOrSudo is computed lazily below — only when handling a command —
