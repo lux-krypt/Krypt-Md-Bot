@@ -45,27 +45,13 @@ function requesterIsOwner(sock, message) {
     return isPrimaryOwner(jid, sock, message);
 }
 
-function ownerDisplayNumber(sock, message) {
-    for (const candidate of [
-        message.key && message.key.senderPn,
-        message.key && message.key.remoteJid,
-        message.key && message.key.participant,
-    ]) {
-        if (candidate && String(candidate).endsWith('@s.whatsapp.net')) {
-            return String(candidate).split('@')[0].split(':')[0];
-        }
-    }
-    const lid = message.key && message.key.participant;
-    if (lid && String(lid).endsWith('@lid')) {
-        try {
-            const map = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/lid-map.json'), 'utf8'));
-            const resolved = map[String(lid).split('@')[0]];
-            if (resolved) return resolved;
-        } catch { /* fall through */ }
-    }
-    const configured = resolveOwnerNumber && resolveOwnerNumber();
-    if (configured && requesterIsOwner(sock, message)) return configured;
-    return null;
+// Profile name for the SYSTEM INFO block — never a phone number or JID.
+function profileName(sock, message) {
+    const push = String((message && message.pushName) || '').trim();
+    if (push) return push.slice(0, 24);
+    const fromSock = String((sock && (sock.user && (sock.user.name || sock.user.verifiedName))) || '').trim();
+    if (fromSock) return fromSock.slice(0, 24);
+    return 'Lux Krypt User';
 }
 
 function uptimeStr() {
@@ -108,7 +94,6 @@ function wrapCommands(cmds, perLine = 3) {
 async function sendOverview(sock, chatId, message) {
     const cats = visibleCategories();
     const owner = requesterIsOwner(sock, message);
-    const num = owner ? ownerDisplayNumber(sock, message) : null;
 
     const lines = [
         `╭━━━〔 ⌬ ${m('LUX KRYPT MD')} 〕━━━╮`,
@@ -120,8 +105,8 @@ async function sendOverview(sock, chatId, message) {
         `┃  ◈ ${m('SYSTEM INFO')}`,
         `┃`,
         `┃  ACCOUNT    ⟶ ${owner ? 'OWNER' : 'USER'}`,
+        `┃  NAME       ⟶ ${profileName(sock, message)}`,
     ];
-    if (owner && num) lines.push(`┃  NUMBER     ⟶ ${num}`);
     lines.push(
         `┃  PREFIX     ⟶ ${PREFIX}`,
         `┃  RUNTIME    ⟶ ${uptimeStr()}`,
