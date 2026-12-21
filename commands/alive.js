@@ -1,44 +1,60 @@
-const PREFIX = require('../settings').prefix || '.';
+'use strict';
+/**
+ * Lux Krypt Md — .alive / .runtime / .health status response.
+ * Accurate metrics only: process uptime, host uptime, live connection state,
+ * actual current mode (read from the runtime store, same source main.js uses).
+ */
+const os = require('os');
+const fs = require('fs');
 const settings = require('../settings');
+const PREFIX = settings.prefix || '.';
+
+const RULE = '──────────────────────────';
+
+function fmtUptime(sec) {
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    if (d) return `${d}d ${h}h ${m}m`;
+    if (h) return `${h}h ${m}m`;
+    return `${m}m`;
+}
+
+function actualMode() {
+    try {
+        const modeData = JSON.parse(fs.readFileSync('./data/messageCount.json', 'utf8'));
+        if (typeof modeData.isPublic === 'boolean') return modeData.isPublic ? 'public' : 'private';
+    } catch { /* default */ }
+    return 'public';
+}
 
 async function aliveCommand(sock, chatId, message) {
     try {
-        const t = process.uptime();
-        const h = Math.floor(t / 3600);
-        const m = Math.floor((t % 3600) / 60);
-        const s = Math.floor(t % 60);
+        const connected = Boolean(sock?.user?.id);
+        const mem = process.memoryUsage();
         const ver = settings.version || '1.0.0';
-        const mode = settings.commandMode || 'public';
+        const name = (sock?.user?.name || sock?.user?.verifiedName || settings.botName || 'Lux Krypt Md');
 
         const msg = [
-            `⚡ *LUX KRYPT MD BOT* ⚡`,
-            `🤖 Alive & Running!\n`,
-            `▸ ✅ *Status:*  Online`,
-            `▸ ⏱️ *Uptime:*  ${h}h ${m}m ${s}s`,
-            `▸ 🔧 *Version:* v${ver}`,
-            `▸ ⚙️ *Mode:*    ${mode}\n`,
-            `🎬 Movie search  →  *${PREFIX}movie*`,
-            `🤖 AI assistant  →  *${PREFIX}gpt*`,
-            `📋 All commands  →  *${PREFIX}menu*`,
-            `📖 Descriptions  →  *${PREFIX}help*\n`,
-            `📢 *Lux Krypt Md WhatsApp Channel:*`,
-                        `_Lux Krypt Md_ ⚡`,
+            `┏━━〔 ⌬ LUX KRYPT MD 〕━━┓`,
+            `┃  ◈ BOT STATUS`,
+            `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+            `┃  State   : ${connected ? 'Alive & connected' : 'Alive · reconnecting…'}`,
+            `┃  Account : ${name}`,
+            `┃  Mode    : ${actualMode()}`,
+            `┃  Uptime  : ${fmtUptime(process.uptime())} (host ${fmtUptime(os.uptime())})`,
+            `┃  Memory  : ${(mem.rss / 1048576).toFixed(0)} MB rss`,
+            `┃  Version : v${ver} · Baileys 7.2.4`,
+            `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+            `┃  ${PREFIX}menu — directory · ${PREFIX}ping — metrics`,
+            `┗━━━━━━━━━━━━━━━━━━━━━━━┛`,
         ].join('\n');
 
         await sock.sendMessage(chatId, { text: msg }, { quoted: message });
     } catch (error) {
         console.error('Error in alive command:', error);
-        await sock.sendMessage(chatId, { text: '✅ Lux Krypt Md is alive and running!' }, { quoted: message });
+        await sock.sendMessage(chatId, { text: '⌬ Status check failed.' }, { quoted: message });
     }
 }
 
-async function communityCommand(sock, chatId, message) {
-    await sock.sendMessage(chatId, {
-        text:
-            `👥 *LUX KRYPT MD COMMUNITY*\n\n` +
-            `📢 *Lux Krypt Md WhatsApp Channel*\n${process.env.WA_CHANNEL_URL || ''}\n\n` +
-            `_Lux Krypt Md_ ⚡`,
-    }, { quoted: message });
-}
-
-module.exports = { aliveCommand, communityCommand };
+module.exports = aliveCommand;

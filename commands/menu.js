@@ -1,29 +1,28 @@
 'use strict';
 /**
- * Lux Krypt Md — menu system v5.
- * Mathematical-monospace typography (𝙼𝙰𝙸𝙽 𝚂𝚈𝚂𝚃𝙴𝙼 style), framed header
- * and per-category boxes, commands in normal readable format, channel CTA.
- * Counts come live from the command registry.
+ * Lux Krypt Md — menu system v6.
+ * Premium terminal aesthetic: readable typography (no decorative Unicode
+ * fonts), thin separators instead of heavy boxes, compact numbered layouts.
+ * Everything is generated from the live command registry — no hardcoded
+ * counts or sample commands.
  */
 const PREFIX = require('../settings').prefix || '.';
 const fs = require('fs');
 const path = require('path');
 const settings = require('../settings');
 const { CATEGORIES, findCategory } = require('../lib/categories');
-const { isAuthorizedOwnerSession, isPairingOwnerNumber } = require('../lib/isOwner');
+const { isAuthorizedOwnerSession, isPairingOwnerNumber, isPrimaryOwner } = require('../lib/isOwner');
 
-const MENU_HEADER_PATH = path.join(__dirname, '../assets/menu-header.png');
-let MENU_HEADER_BUFFER = null;
-try { MENU_HEADER_BUFFER = fs.readFileSync(MENU_HEADER_PATH); } catch { /* text-only */ }
-
-// ─── Typography: mathematical monospace ──────────────────────────────────────
+// ─── Typography: readable, with selective accents ────────────────────────────
+// Kept only for legacy consumers (interactiveMenu fallbacks). The v6 renderer
+// uses plain readable text everywhere.
 const MONO_MAP = {};
 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D670 + i));
 'abcdefghijklmnopqrstuvwxyz'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D68A + i));
 '0123456789'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D7F6 + i));
 const m = (s) => String(s).split('').map(c => MONO_MAP[c] || c).join('');
 
-const GLYPHS = ['⌘', '⟡', '◇', '⌬', '⊹', '◈', '✦', '⬡'];
+const RULE = '──────────────────────────';
 
 function visibleCategories() { return CATEGORIES.filter(c => getRealCmds(c.cmds).length > 0); }
 function getRealCmds(cmds) { return cmds.filter(c => c.startsWith(PREFIX)); }
@@ -33,44 +32,12 @@ function getTotalCommands() {
     return t;
 }
 
-// ─── Frames ──────────────────────────────────────────────────────────────────
-// ┏━━〔 ⌬ 𝚃𝙸𝚃𝙻𝙴 〔𝟶𝟼〕〕━━┓  /  ┗━━━━━━━━━━…┓
-const FRAME_W = 26;
-
-function frameTop(title, count) {
-    const t = count === undefined ? `〔 ⌬ ${m(title)} 〕` : `〔 ⌬ ${m(title)} 〔${m(String(count))}〕〕`;
-    return `┏━━${t}━━┓`;
-}
-const frameBottom = () => `┗${'━'.repeat(FRAME_W)}┛`;
-
-// ─── Header info ─────────────────────────────────────────────────────────────
-/**
- * The bot owner/name shown in the menu is THIS session's authenticated WhatsApp
- * identity — resolved per session, never from a global owner variable. A paired
- * user's session shows their own profile name; the primary owner's session
- * shows theirs. One session's menu can never display another session's identity.
- */
+// ─── Shared info ─────────────────────────────────────────────────────────────
 function sessionOwnerName(sock, message) {
     const fromSock = String((sock && (sock._sessionOwnerName || sock.user?.name || sock.user?.verifiedName)) || '').trim();
     if (fromSock) return fromSock.slice(0, 24);
-    // fromMe messages carry the account's own pushName (its WhatsApp profile).
     if (message?.key?.fromMe && message.pushName) return String(message.pushName).trim().slice(0, 24) || settings.botName;
     return settings.botName || 'Lux Krypt Md';
-}
-
-function greeting() {
-    const h = parseInt(new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', hour12: false }), 10);
-    return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 21 ? 'Good evening' : 'Good night';
-}
-
-function dateStr() {
-    return new Date().toLocaleDateString('en-GB', {
-        timeZone: 'Africa/Lagos', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-    });
-}
-
-function timeStr() {
-    return new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit' });
 }
 
 function uptimeStr() {
@@ -79,128 +46,64 @@ function uptimeStr() {
     return [d && `${d}d`, h && `${h}h`, mnt && `${mnt}m`].filter(Boolean).join(' ') || '<1m';
 }
 
-function userMeta(sock, message) {
-    const sender = message.key?.participant || message.key?.remoteJid || '';
-    const owner = message.key?.fromMe || (isAuthorizedOwnerSession(sock) && isPairingOwnerNumber(sender, sock));
-    let level = null, xp = null;
+function connectionStatus(sock) {
+    return sock && sock.user && sock.user.id ? 'Online' : 'Reconnecting…';
+}
+
+function currentMode() {
     try {
-        const eco = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'economy.json'), 'utf8'));
-        const jidRaw = (message.key?.participant || '').split(':')[0].split('@')[0];
-        const entry = eco.users?.[`${jidRaw}@s.whatsapp.net`] || eco.users?.[sender] || null;
-        if (entry) { level = entry.level ?? null; xp = entry.xp ?? null; }
-    } catch { /* no economy data */ }
-    return { owner, level, xp };
+        const modeData = JSON.parse(fs.readFileSync('./data/messageCount.json', 'utf8'));
+        if (typeof modeData.isPublic === 'boolean') return modeData.isPublic ? 'public' : 'private';
+    } catch { /* default */ }
+    return 'public';
 }
 
-// ─── Send helpers ────────────────────────────────────────────────────────────
-function sendText(sock, chatId, message, text, withImage = false) {
-    try {
-        if (withImage && MENU_HEADER_BUFFER) {
-            return sock.sendMessage(chatId, { image: MENU_HEADER_BUFFER, caption: text, mimetype: 'image/png' }, { quoted: message });
-        }
-    } catch { /* fall through */ }
-    return sock.sendMessage(chatId, { text }, { quoted: message });
-}
+function pad2(n) { return String(n).padStart(2, '0'); }
 
-// Interactive quick-action buttons under the overview menu (native buttons
-// where supported, clean numbered/text fallback otherwise).
-async function sendMenuButtons(sock, chatId, message) {
-    try {
-        const { sendButtons } = require('../lib/buttons');
-        await sendButtons(sock, chatId, {
-            text: '⚡ *Quick actions*',
-            footer: 'Tap a button or keep using dot commands',
-            buttons: [
-                { id: 'menu_downloads', label: '⬇️ Downloads menu', hint: PREFIX + 'menu downloader' },
-                { id: 'menu_owner', label: '👑 Owner menu', hint: PREFIX + 'menu owner' },
-                { id: 'menu_group', label: '👥 Group menu', hint: PREFIX + 'menu group' },
-            ],
-            quoted: message,
-        });
-    } catch (err) { console.error('[menu] buttons error:', err.message); }
-}
-
-async function channelCTA(sock, chatId, message) {
-    const { sendChannelFooter } = require('../lib/channelFooter');
-    return sendChannelFooter(sock, chatId, message, '');
-}
-
-// ─── Overview ────────────────────────────────────────────────────────────────
+// ─── Overview (main menu) ────────────────────────────────────────────────────
 async function sendOverview(sock, chatId, message) {
     const cats = visibleCategories();
     const ver = settings.version || '1.0.0';
     const user = (message.pushName || 'User').slice(0, 24);
-    const { owner, level, xp } = userMeta(sock, message);
-    const role = owner ? 'Owner' : 'User';
-    // Actual current mode, read fresh from disk (mirrors main.js enforcement)
-    let mode = 'public';
-    let modeNote;
-    try {
-        const modeData = JSON.parse(require('fs').readFileSync('./data/messageCount.json', 'utf8'));
-        if (typeof modeData.isPublic === 'boolean') mode = modeData.isPublic ? 'public' : 'private';
-    } catch {}
-    if (mode === 'private') {
-        const { isPrimaryOwner } = require('../lib/isOwner');
-        const sender = message.key.participant || message.key.remoteJid;
-        modeNote = isPrimaryOwner(sender, sock, message)
-            ? 'private — you may use commands'
-            : 'private — owner commands only (you are restricted)';
-    } else {
-        modeNote = 'public — everyone can use public commands';
-    }
 
-    const head = [
-        frameTop('LUX KRYPT MD'),
-        `┃ ⚡ ${m(greeting())}`,
-        `┃ 👤 ${m('User')}: ${m(user)}`,
-        `┃ ◈ ${m('Bot owner')}: ${m(sessionOwnerName(sock, message))}`,
-        `┃ ◈ ${m('Role')}: ${m(role)}`,
-        `┃ ◈ ${m('Mode')}: ${m(modeNote)}`,
-        level !== null ? `┃ ◈ ${m('Level')}: ${m(String(level))}  │  ${m('XP')}: ${m(String(xp ?? 0))}` : null,
-        `┃ ⏳ ${m('Uptime')}: ${m(uptimeStr())}`,
-        `┃ 📅 ${m(dateStr())}`,
-        `┃ ⏰ ${m(timeStr())} ${m('WAT')}  ·  ${m('v' + ver)}  ·  ◉ ${m('OPERATIONAL')}`,
-        `┗━━━━━━━━━━━━━━━━┛`,
-    ].filter(Boolean).join('\n');
-
-    // Framed category boxes — up to 6 commands per box, live counts
-    const boxes = cats.map((cat, i) => {
-        const glyph = GLYPHS[i % GLYPHS.length];
-        const cmds = getRealCmds(cat.cmds);
-        const count = cmds.length;
-        const title = cat.title.split(' ')[0]; // compact heading, e.g. MAIN / AI / MOVIES
-        const rows = cmds.slice(0, 6).map(c => `  › *${c}*`).join('\n');
-        const more = count > 6 ? `\n  › _…${count - 6} more — *${PREFIX}menu ${cat.slug}*_` : '';
-        return [
-            `┏━━〔 ${glyph} ${m(title)} 〔${m(String(count))}〕〕━━┓`,
-            rows + more,
-            frameBottom(),
-        ].join('\n');
+    const lines = [
+        `┏━━━━━━━━━━━━━━━━━━━━━━━━━━┓`,
+        `┃  ⌬ LUX KRYPT MD`,
+        `┃  WhatsApp Assistant`,
+        `┣━━━━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃  ◈ SYSTEM`,
+        `┃  User    : ${user}`,
+        `┃  Host    : ${sessionOwnerName(sock, message)}`,
+        `┃  Prefix  : ${PREFIX}`,
+        `┃  Runtime : ${uptimeStr()}`,
+        `┃  Status  : ${connectionStatus(sock)} · ${currentMode()}`,
+        `┣━━━━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃  ◈ COMMAND DIRECTORY`,
+        `┃`,
+    ];
+    cats.forEach((cat, i) => {
+        const count = getRealCmds(cat.cmds).length;
+        lines.push(`┃  ${pad2(i + 1)}  ${(cat.display || cat.title).padEnd(14)} ${pad2(count)}`);
     });
+    lines.push(
+        `┣━━━━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃  ◈ QUICK GUIDE`,
+        `┃  ${PREFIX}menu <category>`,
+        `┃  ${PREFIX}menu search <query>`,
+        `┃  ${PREFIX}menu details <command>`,
+        `┃  ${PREFIX}help <category>`,
+        `┣━━━━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃  ${getTotalCommands()} commands · v${ver}`,
+        `┃  ${settings.botName || 'Lux Krypt Md'}`,
+        `┗━━━━━━━━━━━━━━━━━━━━━━━━━━┛`,
+    );
 
-    const nav = [
-        frameTop('NAVIGATION'),
-        `  › *${PREFIX}menu* \`<category>\``,
-        `  › *${PREFIX}menu search* \`<query>\``,
-        `  › *${PREFIX}menu details* \`<command>\``,
-        `  › *${PREFIX}help* \`<category>\``,
-        frameBottom(),
-        ``,
-        `        ⌬ ${m('LUX KRYPT MD')}`,
-    ].join('\n');
-
-    const body = [head, ``, boxes.join('\n\n'), ``, nav].join('\n');
-    await sendText(sock, chatId, message, body, true);
-    await channelCTA(sock, chatId, message);
-    // Full interactive catalogue: native single-select list over all categories
-    // (replaces the 3-button teaser; unsupported clients get the text menu above).
-    try {
-        const { sendInitialMenu } = require('../lib/interactiveMenu');
-        await sendInitialMenu(sock, chatId, message);
-    } catch (err) { console.error('[menu] catalogue error:', err.message); }
+    await sock.sendMessage(chatId, { text: lines.join('\n') }, { quoted: message });
 }
 
-// ─── Category detail ─────────────────────────────────────────────────────────
+// ─── Category detail (numbered, paginated — 12 per page) ─────────────────────
+const CMDS_PER_PAGE = 12;
+
 function helpMap(cat) {
     const map = {};
     for (const line of (cat.help || [])) {
@@ -218,177 +121,141 @@ function helpMap(cat) {
 
 async function sendCategoryMenu(sock, chatId, message, input) {
     const cats = visibleCategories();
-    const cat = findCategory(input);
+    // `.menu neural 2` → page 2
+    let pageArg = '';
+    let slugInput = String(input).trim();
+    const pageMatch = slugInput.match(/^(.*?)\s+(\d+)$/);
+    if (pageMatch) { slugInput = pageMatch[1]; pageArg = pageMatch[2]; }
+
+    const cat = findCategory(slugInput);
     if (!cat) {
-        return sendText(sock, chatId, message, [
-            frameTop('NOT FOUND'),
-            `  "${input}" is not a module.`,
-            frameBottom(),
+        return sock.sendMessage(chatId, { text: [
+            `⌬ NOT FOUND`,
+            RULE,
+            `"${input}" is not a registered module.`,
             ``,
-            ...cats.map((c, i) => `${GLYPHS[i % GLYPHS.length]} *${PREFIX}menu ${c.slug}* 〔${m(String(getRealCmds(c.cmds).length))}〕`),
-        ].join('\n')).then(() => channelCTA(sock, chatId, message));
+            `Try: ${cats.slice(0, 6).map(c => `${PREFIX}menu ${c.slug}`).join(' · ')}`,
+            `Or: ${PREFIX}menu — full directory`,
+        ].join('\n') }, { quoted: message });
     }
 
     const senderJid = message.key?.participant || message.key?.remoteJid || '';
-    // Owner commands visible only to the PRIMARY OWNER (server-side gates
-    // still enforce permissions on execution for everyone).
-    const ownerSee = require('../lib/isOwner').isPrimaryOwner(senderJid, sock, message);
+    const ownerSee = isPrimaryOwner(senderJid, sock, message);
     const visibleCmds = ownerSee ? cat.cmds : cat.cmds.filter(c => !c.includes('(owner)'));
-    const count = getRealCmds(visibleCmds).length;
+    const cmds = getRealCmds(visibleCmds);
+    const count = cmds.length;
     const hMap = helpMap(cat);
 
-    const rows = [];
-    for (const cmd of visibleCmds) {
-        if (cmd.startsWith('──')) continue;
-        if (!cmd.startsWith(PREFIX)) continue;
-        const bare = cmd.slice(PREFIX.length).split(' ')[0].toLowerCase();
-        const desc = hMap[bare];
-        rows.push(`  › *${cmd}*${desc ? `  ⌞ _${desc}_` : ''}`);
-    }
+    const pages = Math.max(1, Math.ceil(count / CMDS_PER_PAGE));
+    const page = Math.min(Math.max(1, parseInt(pageArg, 10) || 1), pages);
+    const slice = cmds.slice((page - 1) * CMDS_PER_PAGE, page * CMDS_PER_PAGE);
 
-    const idx = cats.findIndex(c => c.slug === cat.slug);
-    const glyph = GLYPHS[idx % GLYPHS.length];
     const body = [
-        frameTop(cat.title.split(' ')[0], count),
-        rows.join('\n'),
-        frameBottom(),
-        ``,
-        `›  *${PREFIX}help ${cat.slug}* — full descriptions`,
-        `›  *${PREFIX}menu* — index`,
-        (cat.altSlugs?.length ? `›  aliases: ${cat.altSlugs.map(s => `*${PREFIX}menu ${s}*`).join('  ')}` : ''),
+        `┏━━〔 ⌬ LUX KRYPT MD 〕━━┓`,
+        `┃  ${(cat.display || cat.title)} COMMANDS`,
+        `┃  ${count} available commands`,
+        `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃`,
+        ...slice.map((cmd, i) => {
+            const bare = cmd.slice(PREFIX.length).split(' ')[0].toLowerCase();
+            const desc = hMap[bare];
+            return `┃  ${pad2((page - 1) * CMDS_PER_PAGE + i + 1)}  *${cmd}*${desc ? `  ⌞ _${desc}_` : ''}`;
+        }),
+        `┃`,
+        `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+        `┃  Page ${page}/${pages}` + (pages > 1 ? `  ·  ${PREFIX}menu ${cat.slug} <page>` : ''),
+        `┃  Usage: ${PREFIX}menu ${cat.slug}  ·  ${PREFIX}help ${cat.slug}`,
+        `┗━━━━━━━━━━━━━━━━━━━━━━━┛`,
     ].join('\n');
 
-    await sendText(sock, chatId, message, body);
-    await channelCTA(sock, chatId, message);
+    await sock.sendMessage(chatId, { text: body }, { quoted: message });
 }
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 async function sendSearchMenu(sock, chatId, message, query) {
     if (!query) {
-        return sendText(sock, chatId, message,
-            `⌘ ${m('Usage')}: *${PREFIX}menu search* \`<name>\`\n⌘ ${m('Example')}: *${PREFIX}menu search* battle`)
-            .then(() => channelCTA(sock, chatId, message));
+        return sock.sendMessage(chatId, { text:
+            `⌘ Usage: ${PREFIX}menu search <name>\nExample: ${PREFIX}menu search sticker` },
+            { quoted: message });
     }
-    const q = query.toLowerCase().replace(/^\$/, '');
+    const q = query.toLowerCase().replace(/^[$.]/, '');
     const results = [];
     for (const cat of CATEGORIES) {
-        const matches = cat.cmds.filter(c => c.toLowerCase().replace(/^\$/, '').includes(q));
+        const matches = cat.cmds.filter(c => c.toLowerCase().replace(/^[$.]/, '').includes(q));
         if (matches.length) results.push({ cat, matches });
     }
-    const total = results.reduce((n, r) => n + r.matches.length, 0);
-    // Fallback: no registry help entry — show the command's real location and
-    // its literal usage (never invented content).
-    if (!results.length) {
-        const q = query.toLowerCase().replace(/^\$/, '');
-        let found = null;
-        for (const cat of CATEGORIES) {
-            const hit = cat.cmds.find(c => c.startsWith(PREFIX) && c.slice(PREFIX.length).split(' ')[0].toLowerCase() === q.replace(PREFIX, ''));
-            if (hit) { found = { cat, cmd: hit }; break; }
-        }
-        if (found) {
-            const { sendCategoryWithNav } = require('../lib/interactiveMenu');
-            await sendText(sock, chatId, message, [
-                frameTop('COMMAND DETAILS'),
-                `  › *${found.cmd}*`,
-                `  ⌞ _module: ${found.cat.title}_`,
-                ``,
-                `  ${m('Usage')}: *${found.cmd}* ${found.cmd.split(' ').length > 1 ? '(arguments as listed)' : ''}`,
-                `  ${m('Example')}: type *${found.cmd.split(' ')[0]}*`,
-                frameBottom(),
-            ].join('\n')).then(() => sendCategoryWithNav(sock, chatId, message, found.cat.slug, 0));
-            return;
-        }
-    }
+    const total = results.reduce((n, r) => n + r.matches.filter(x => x.startsWith(PREFIX)).length, 0);
     const text = results.length
         ? [
-            frameTop(`SEARCH "${query}"`, total),
-            results.map(({ cat, matches }) =>
-                `  ⟡ *${cat.title}*\n` + matches.map(mm => `  › *${mm}*`).join('\n')
-            ).join('\n'),
-            frameBottom(),
-            ``,
-            `›  *${PREFIX}menu details ${query}* — usage`,
+            `┏━━〔 ⌬ SEARCH 〕━━┓`,
+            `┃  "${query}" — ${total} match${total === 1 ? '' : 'es'}`,
+            `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+            `┃`,
+            ...results.flatMap(({ cat, matches }) => [
+                `┃  ◈ ${cat.display || cat.title}`,
+                ...matches.filter(x => x.startsWith(PREFIX)).map(x => `┃    › *${x}*`),
+            ]),
+            `┃`,
+            `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+            `┃  Usage: ${PREFIX}menu details <command>`,
+            `┗━━━━━━━━━━━━━━━━━━━━━━━┛`,
         ].join('\n')
         : [
-            frameTop(`SEARCH "${query}"`, 0),
-            `  no matching commands`,
-            frameBottom(),
-            ``,
-            `›  *${PREFIX}menu* — index`,
+            `┏━━〔 ⌬ SEARCH 〕━━┓`,
+            `┃  "${query}" — no matches`,
+            `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+            `┃  Try ${PREFIX}menu for the directory`,
+            `┗━━━━━━━━━━━━━━━━━━━━━━━┛`,
         ].join('\n');
-    await sendText(sock, chatId, message, text);
-    await channelCTA(sock, chatId, message);
+    await sock.sendMessage(chatId, { text }, { quoted: message });
 }
 
 // ─── Command details ─────────────────────────────────────────────────────────
 async function sendDetailsMenu(sock, chatId, message, query) {
     if (!query) {
-        return sendText(sock, chatId, message,
-            `⌘ ${m('Usage')}: *${PREFIX}menu details* \`<name>\`\n⌘ ${m('Example')}: *${PREFIX}menu details* ${PREFIX}battle`)
-            .then(() => channelCTA(sock, chatId, message));
+        return sock.sendMessage(chatId, { text:
+            `⌘ Usage: ${PREFIX}menu details <command>\nExample: ${PREFIX}menu details ${PREFIX}ping` },
+            { quoted: message });
     }
-    const q = query.toLowerCase().replace(/^\$/, '');
-    const results = [];
+    const q = query.toLowerCase().replace(/^[$.]/, '');
     for (const cat of CATEGORIES) {
-        const matches = cat.help.filter(l => l.toLowerCase().replace(/^\$/, '').includes(q));
-        if (matches.length) results.push({ cat, matches });
-    }
-    const text = results.length
-        ? [
-            frameTop(`DETAILS "${query}"`),
-            results.map(({ cat, matches }) =>
-                `  ⟡ *${cat.title}*\n` + matches.map(l => `  ${l.replace(/^\$/, PREFIX)}`).join('\n')
-            ).join('\n'),
-            frameBottom(),
-        ].join('\n')
-        : [
-            frameTop(`DETAILS "${query}"`),
-            `  nothing found`,
-            frameBottom(),
-            ``,
-            `›  *${PREFIX}menu search ${query}* — try search`,
-        ].join('\n');
-    await sendText(sock, chatId, message, text);
-    await channelCTA(sock, chatId, message);
-}
-
-// ─── Category browser ────────────────────────────────────────────────────────
-async function sendCategoryBrowser(sock, chatId, message) {
-    const cats = visibleCategories();
-    const grouped = [
-        ['MAIN SYSTEM', ['owner', 'groups']],
-        ['NEURAL ENGINE', ['ai', 'texttools', 'search', 'fonts']],
-        ['MEDIA ENGINE', ['movies', 'download', 'media', 'stickers']],
-        ['CREATIVE', ['ephoto', 'textpro', 'anime', 'manga']],
-        ['AUTOMATION', ['fun', 'gaming', 'generators', 'crypto', 'economy']],
-        ['UTILITIES', ['sports', 'tempgen', 'converters', 'language', 'country', 'animals', 'food', 'space', 'bible']],
-    ];
-    const lines = [];
-    const used = new Set();
-    for (const [group, slugs] of grouped) {
-        const available = slugs.map(s => cats.find(c => c.slug === s)).filter(c => c);
-        if (available.length) {
-            lines.push(`${GLYPHS[Math.abs(group.length * 3) % GLYPHS.length]} *${m(group)}*`);
-            available.forEach(c => { used.add(c.slug); lines.push(`  › *${PREFIX}menu ${c.slug}* 〔${m(String(getRealCmds(c.cmds).length))}〕`); });
-            lines.push(``);
+        const ownerSee = isPrimaryOwner(message.key?.participant || message.key?.remoteJid || '', sock, message);
+        for (const cmd of cat.cmds) {
+            if (!cmd.startsWith(PREFIX)) continue;
+            const bare = cmd.slice(PREFIX.length).split(' ')[0].toLowerCase();
+            if (bare !== q) continue;
+            if (!ownerSee && cmd.includes('(owner)')) continue;
+            const hMap = helpMap(cat);
+            return sock.sendMessage(chatId, { text: [
+                `┏━━〔 ⌬ LUX KRYPT MD 〕━━┓`,
+                `┃  COMMAND INFORMATION`,
+                `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+                `┃  Command : *${cmd.split(' ')[0]}*`,
+                `┃  Category: ${cat.display || cat.title}`,
+                `┃  Usage   : ${cmd}`,
+                `┃  Status  : Available${cmd.includes('(owner)') ? ' · owner-only' : ''}`,
+                `┣━━━━━━━━━━━━━━━━━━━━━━━┫`,
+                `┃  ${hMap[bare] || 'Registered command — see ' + PREFIX + 'help ' + cat.slug + ' for full usage.'}`,
+                `┗━━━━━━━━━━━━━━━━━━━━━━━┛`,
+            ].join('\n') }, { quoted: message });
         }
     }
-    const rest = cats.filter(c => !used.has(c.slug));
-    if (rest.length) {
-        lines.push(`⊹ *${m('MORE')}*`);
-        rest.forEach(c => lines.push(`  › *${PREFIX}menu ${c.slug}* 〔${m(String(getRealCmds(c.cmds).length))}〕`));
-        lines.push(``);
-    }
-    const body = [
-        frameTop('MODULE BROWSER'),
+    await sock.sendMessage(chatId, { text:
+        `⌬ "${query}" is not a registered command.\nTry: ${PREFIX}menu search ${q}` },
+        { quoted: message });
+}
+
+// ─── Category browser (kept for .menu browse) ────────────────────────────────
+async function sendCategoryBrowser(sock, chatId, message) {
+    const cats = visibleCategories();
+    const lines = cats.map((c, i) => `${pad2(i + 1)}  ${(c.display || c.title).padEnd(14)} ${PREFIX}menu ${c.slug} (${pad2(getRealCmds(c.cmds).length)})`);
+    await sock.sendMessage(chatId, { text: [
+        `⌬ MODULE BROWSER`,
+        RULE,
         ...lines,
-        `›  *${PREFIX}menu* — index`,
-        frameBottom(),
-        ``,
-        `        ⌬ ${m('LUX KRYPT MD')}`,
-    ].join('\n');
-    await sendText(sock, chatId, message, body);
-    await channelCTA(sock, chatId, message);
+        RULE,
+        `${getTotalCommands()} commands total`,
+    ].join('\n') }, { quoted: message });
 }
 
 // ─── Main export ─────────────────────────────────────────────────────────────
@@ -408,13 +275,16 @@ async function menuCommand(sock, chatId, message, catArg) {
 
 module.exports = menuCommand;
 module.exports.m = m;
-module.exports.frameTop = frameTop;
-module.exports.frameBottom = frameBottom;
+module.exports.RULE = RULE;
 module.exports.getRealCmds = getRealCmds;
 module.exports.visibleCategories = visibleCategories;
+module.exports.getTotalCommands = getTotalCommands;
 module.exports.sendCategoryMenu = sendCategoryMenu;
+module.exports.sendOverview = sendOverview;
 module.exports.helpMap = helpMap;
 module.exports.menuCommand = menuCommand;
 module.exports.menuFullCommand = menuCommand;
-module.exports.sendOverview = sendOverview;
 module.exports.sessionOwnerName = sessionOwnerName;
+module.exports.uptimeStr = uptimeStr;
+module.exports.connectionStatus = connectionStatus;
+module.exports.currentMode = currentMode;

@@ -1169,7 +1169,7 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 }
                 await handleAntitagCommand(sock, chatId, userMessage, senderId, isSenderAdmin, message);
                 break;
-            case userMessage.startsWith('.get ') || userMessage === (PREFIX+'get'):
+            case userMessage.startsWith('.get ') || userMessage === (PREFIX+'get') || userMessage === (PREFIX+'api'):
                 await getCommand(sock, chatId, message);
                 break;
             case userMessage === (PREFIX+'joke'):
@@ -1975,8 +1975,8 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 await X.membersCommand(sock, chatId, message); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'poll'):
                 await X.pollCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
-            case userMessage.startsWith(PREFIX+'fetch'):
-                await X.fetchCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
+            case userMessage.startsWith(PREFIX+'fetch') || userMessage.startsWith(PREFIX+'api '):
+                await getCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'expandurl'):
                 await X.expandurlCommand(sock, chatId, message, userMessage); commandExecuted = true; break;
             case userMessage.startsWith(PREFIX+'repeat'):
