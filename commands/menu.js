@@ -195,8 +195,8 @@ async function sendOverview(sock, chatId, message) {
     // Full interactive catalogue: native single-select list over all categories
     // (replaces the 3-button teaser; unsupported clients get the text menu above).
     try {
-        const { sendCatalogue } = require('../lib/interactiveMenu');
-        await sendCatalogue(sock, chatId, message, 0);
+        const { sendInitialMenu } = require('../lib/interactiveMenu');
+        await sendInitialMenu(sock, chatId, message);
     } catch (err) { console.error('[menu] catalogue error:', err.message); }
 }
 
