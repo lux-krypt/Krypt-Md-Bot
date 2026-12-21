@@ -688,14 +688,9 @@ async function startSession(config = {}) {
             // AUTO-JOIN COMMUNITY FEATURE
             await autoJoinCommunity(XeonBotInc);
 
-            // FOLLOW NEWSLETTER (owner sessions only)
-            if (!IS_USER_SESSION) try {
-                await delay(3000); // Wait 3 seconds before following
-                await XeonBotInc.newsletterFollow('120363422591784062@newsletter');
-                console.log(chalk.green('✅ Successfully followed newsletter'));
-            } catch (error) {
-                console.log(chalk.yellow('⚠ Could not follow newsletter:'), error.message);
-            }
+            // Channel auto-join: initForSession (above) follows the configured
+            // WA_CHANNEL_URL channel for EVERY session (default-on) and attaches
+            // the auto-reaction listener. The old hardcoded newsletter jid is gone.
 
             if (!_startupMsgSentMap.get(sessionId)) {
                 _startupMsgSentMap.set(sessionId, true);

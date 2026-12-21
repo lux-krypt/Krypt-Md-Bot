@@ -511,6 +511,18 @@ async function handleMessages(sock, messageUpdate, printLog) {
                     text: `📢 *Join our Channel:* ${process.env.WA_CHANNEL_URL || ''}` 
                 }, { quoted: message });
                 return;
+            } else if (buttonId.startsWith('menu_')) {
+                const cat = buttonId.slice(5);
+                const { menuCommand } = require('./commands/menu');
+                await menuCommand(sock, message.key.remoteJid, message, cat);
+                return;
+            } else if (buttonId === 'confirm_restart') {
+                const { restartCommand } = require('./commands/restart');
+                await restartCommand(sock, message.key.remoteJid, message, message.key.participant || message.key.remoteJid, true);
+                return;
+            } else if (buttonId === 'cancel_restart') {
+                await sock.sendMessage(message.key.remoteJid, { text: '❌ Restart cancelled — nothing was changed.' }, { quoted: message });
+                return;
             } else if (buttonId === 'owner') {
                 const ownerCommand = require('./commands/owner');
                 await ownerCommand(sock, chatId);
@@ -1664,7 +1676,8 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
 
             case userMessage === (PREFIX+'restart') || userMessage === (PREFIX+'reboot'):
-                await restartCommand(sock, chatId, message, senderId);
+                await restartCommand(sock, chatId, message, senderId,
+                    userMessage.trim() === PREFIX + 'restart confirm');
                 commandExecuted = true;
                 break;
 

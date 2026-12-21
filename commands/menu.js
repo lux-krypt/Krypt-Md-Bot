@@ -102,6 +102,24 @@ function sendText(sock, chatId, message, text, withImage = false) {
     return sock.sendMessage(chatId, { text }, { quoted: message });
 }
 
+// Interactive quick-action buttons under the overview menu (native buttons
+// where supported, clean numbered/text fallback otherwise).
+async function sendMenuButtons(sock, chatId, message) {
+    try {
+        const { sendButtons } = require('../lib/buttons');
+        await sendButtons(sock, chatId, {
+            text: '⚡ *Quick actions*',
+            footer: 'Tap a button or keep using dot commands',
+            buttons: [
+                { id: 'menu_downloads', label: '⬇️ Downloads menu', hint: PREFIX + 'menu downloader' },
+                { id: 'menu_owner', label: '👑 Owner menu', hint: PREFIX + 'menu owner' },
+                { id: 'menu_group', label: '👥 Group menu', hint: PREFIX + 'menu group' },
+            ],
+            quoted: message,
+        });
+    } catch (err) { console.error('[menu] buttons error:', err.message); }
+}
+
 async function channelCTA(sock, chatId, message) {
     const { sendChannelFooter } = require('../lib/channelFooter');
     return sendChannelFooter(sock, chatId, message, '');
@@ -174,6 +192,7 @@ async function sendOverview(sock, chatId, message) {
     const body = [head, ``, boxes.join('\n\n'), ``, nav].join('\n');
     await sendText(sock, chatId, message, body, true);
     await channelCTA(sock, chatId, message);
+    await sendMenuButtons(sock, chatId, message);
 }
 
 // ─── Category detail ─────────────────────────────────────────────────────────

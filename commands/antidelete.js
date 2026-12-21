@@ -430,10 +430,16 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         }
 
         try {
-            const sentRecovery = await sock.sendMessage(recipient, {
+            const { sendPro } = require('../lib/professionalReply');
+            const sendPlain = () => sock.sendMessage(recipient, {
                 text,
-                mentions: [deletedByResolved, sender]
+                mentions: [deletedByResolved, sender],
             });
+            const sentRecovery = await sendPro(sock, recipient, {
+                text,
+                footer: 'Lux Krypt Md ⚡ · anti-delete recovery',
+                mentions: [deletedByResolved, sender],
+            }).catch(() => sendPlain());
             if (sentRecovery?.key?.id) recoverySentIds.add(sentRecovery.key.id);
         } catch (dmErr) {
             console.error(`[antidelete] Failed to deliver recovery to ${recipient}: ${dmErr.message}`);

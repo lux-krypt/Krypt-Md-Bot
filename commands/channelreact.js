@@ -1,9 +1,9 @@
 'use strict';
 /**
- * .channelreact — per-session OPT-IN for following/joining the owner's
+ * .channelreact — per-session control for following/joining the owner's
  * designated WhatsApp channel and/or group and reacting to new posts.
- * Each paired user controls only THEIR own session. Opt-in applies
- * IMMEDIATELY to already-connected sessions (no re-pairing).
+ * AUTO-JOIN/AUTO-REACT IS ON BY DEFAULT for every session (no prompt);
+ * .channelreact off persists an opt-out that is always respected.
  */
 const fs = require('fs');
 const path = require('path');
@@ -37,7 +37,7 @@ async function handleChannelReactCommand(sock, chatId, message, arg) {
         const status = cur && cur.enabled ? `✅ ON (reaction: ${cur.emoji || DEFAULT_EMOJI})` : '❌ OFF';
         const targets = [channelInviteCode() ? 'channel' : null, groupInviteCode() ? 'group' : null].filter(Boolean).join(' + ');
         return sock.sendMessage(chatId, {
-            text: `*CHANNEL/GROUP REACT* — per-session opt-in\n\nStatus for THIS session: ${status}\nTarget: ${targets}\n\n*${PREFIX}channelreact on* — follow/join and react to new posts (applies immediately)\n*${PREFIX}channelreact off* — stop reacting and leave the group\n*${PREFIX}channelreact emoji ❤️* — set your reaction emoji\n\nThis uses your own WhatsApp account to follow/join and react. Nothing happens unless you opt in.`,
+            text: `*CHANNEL/GROUP REACT*\n\nStatus for THIS session: ${status}\nTarget: ${targets}\n\nAuto-join and auto-reaction are ON by default for every connected session.\n\n*${PREFIX}channelreact off* — opt out (stops reacting, leaves the group)\n*${PREFIX}channelreact on* — opt back in (applies immediately)\n*${PREFIX}channelreact emoji ❤️* — set your reaction emoji\n\nThis uses your own WhatsApp account to follow/join and react. Your opt-out is always respected.`,
         }, { quoted: message });
     }
     if (sub === 'on') {
