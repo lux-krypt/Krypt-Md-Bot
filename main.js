@@ -501,6 +501,22 @@ async function handleMessages(sock, messageUpdate, printLog) {
             return _cachedSenderIsOwnerOrSudo;
         };
 
+        // Handle interactive menu selections (list messages + native-flow
+        // interactive responses). Row ids route through lib/interactiveMenu.
+        {
+            let menuRowId = message.message?.listResponseMessage?.singleSelectReply?.selectedRowId || '';
+            if (!menuRowId) {
+                try {
+                    const nj = message.message?.interactiveResponseMessage?.nativeFlowResponseJson;
+                    if (nj) menuRowId = JSON.parse(nj)?.interactiveReply?.id || '';
+                } catch { /* not an interactive response */ }
+            }
+            if (menuRowId) {
+                const handled = await require('./lib/interactiveMenu').handleMenuSelection(sock, chatId, message, menuRowId);
+                if (handled) return;
+            }
+        }
+
         // Handle button responses
         if (message.message?.buttonsResponseMessage) {
             const buttonId = message.message.buttonsResponseMessage.selectedButtonId;

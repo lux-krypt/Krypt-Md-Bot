@@ -192,7 +192,12 @@ async function sendOverview(sock, chatId, message) {
     const body = [head, ``, boxes.join('\n\n'), ``, nav].join('\n');
     await sendText(sock, chatId, message, body, true);
     await channelCTA(sock, chatId, message);
-    await sendMenuButtons(sock, chatId, message);
+    // Full interactive catalogue: native single-select list over all categories
+    // (replaces the 3-button teaser; unsupported clients get the text menu above).
+    try {
+        const { sendCatalogue } = require('../lib/interactiveMenu');
+        await sendCatalogue(sock, chatId, message, 0);
+    } catch (err) { console.error('[menu] catalogue error:', err.message); }
 }
 
 // ─── Category detail ─────────────────────────────────────────────────────────
@@ -225,8 +230,9 @@ async function sendCategoryMenu(sock, chatId, message, input) {
     }
 
     const senderJid = message.key?.participant || message.key?.remoteJid || '';
-    const ownerSee = isAuthorizedOwnerSession(sock) &&
-        (isOwner(senderJid, sock) || message.key?.fromMe);
+    // Owner commands visible only to the PRIMARY OWNER (server-side gates
+    // still enforce permissions on execution for everyone).
+    const ownerSee = require('../lib/isOwner').isPrimaryOwner(senderJid, sock, message);
     const visibleCmds = ownerSee ? cat.cmds : cat.cmds.filter(c => !c.includes('(owner)'));
     const count = getRealCmds(visibleCmds).length;
     const hMap = helpMap(cat);
@@ -270,6 +276,29 @@ async function sendSearchMenu(sock, chatId, message, query) {
         if (matches.length) results.push({ cat, matches });
     }
     const total = results.reduce((n, r) => n + r.matches.length, 0);
+    // Fallback: no registry help entry — show the command's real location and
+    // its literal usage (never invented content).
+    if (!results.length) {
+        const q = query.toLowerCase().replace(/^\$/, '');
+        let found = null;
+        for (const cat of CATEGORIES) {
+            const hit = cat.cmds.find(c => c.startsWith(PREFIX) && c.slice(PREFIX.length).split(' ')[0].toLowerCase() === q.replace(PREFIX, ''));
+            if (hit) { found = { cat, cmd: hit }; break; }
+        }
+        if (found) {
+            const { sendCategoryWithNav } = require('../lib/interactiveMenu');
+            await sendText(sock, chatId, message, [
+                frameTop('COMMAND DETAILS'),
+                `  › *${found.cmd}*`,
+                `  ⌞ _module: ${found.cat.title}_`,
+                ``,
+                `  ${m('Usage')}: *${found.cmd}* ${found.cmd.split(' ').length > 1 ? '(arguments as listed)' : ''}`,
+                `  ${m('Example')}: type *${found.cmd.split(' ')[0]}*`,
+                frameBottom(),
+            ].join('\n')).then(() => sendCategoryWithNav(sock, chatId, message, found.cat.slug, 0));
+            return;
+        }
+    }
     const text = results.length
         ? [
             frameTop(`SEARCH "${query}"`, total),
@@ -362,8 +391,6 @@ async function sendCategoryBrowser(sock, chatId, message) {
     await channelCTA(sock, chatId, message);
 }
 
-function isOwner(jid, sock) { return isPairingOwnerNumber(jid, sock); }
-
 // ─── Main export ─────────────────────────────────────────────────────────────
 async function menuCommand(sock, chatId, message, catArg) {
     if (catArg && catArg.trim()) {
@@ -380,6 +407,13 @@ async function menuCommand(sock, chatId, message, catArg) {
 }
 
 module.exports = menuCommand;
+module.exports.m = m;
+module.exports.frameTop = frameTop;
+module.exports.frameBottom = frameBottom;
+module.exports.getRealCmds = getRealCmds;
+module.exports.visibleCategories = visibleCategories;
+module.exports.sendCategoryMenu = sendCategoryMenu;
+module.exports.helpMap = helpMap;
 module.exports.menuCommand = menuCommand;
 module.exports.menuFullCommand = menuCommand;
 module.exports.sendOverview = sendOverview;
