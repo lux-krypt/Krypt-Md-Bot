@@ -129,9 +129,12 @@ function saveAntideleteConfig(config) {
 const isOwnerOrSudo = require('../lib/isOwner');
 const { isAuthorizedOwnerSession } = require('../lib/isOwner');
 
-// ── Per-group anti-delete opt-out (.stopdeletehere / .startdeletehere) ──────
-// A group can disable anti-delete FOR ITSELF only — other groups and private
-// chats keep the global setting. Persisted so it survives bot restarts.
+// ── Per-group anti-delete opt-IN (.startdeletehere / .stopdeletehere) ────────
+// GROUPS ARE OFF BY DEFAULT. Anti-delete recovers group messages ONLY in
+// groups the OWNER explicitly enabled with .startdeletehere. The enable map
+// is persisted so it survives restarts. Private chats are ALWAYS active.
+// Only the configured primary owner may toggle a group (enforced here and in
+// the dispatcher). Existing owner detection is untouched.
 const GROUPS_PATH = path.join(__dirname, '../data/antidelete-groups.json');
 function loadGroupOverrides() {
     try {
@@ -142,25 +145,31 @@ function loadGroupOverrides() {
 function saveGroupOverrides(map) {
     try { fs.writeFileSync(GROUPS_PATH, JSON.stringify(map, null, 2)); } catch (err) { console.error('[antidelete] group override save error:', err); }
 }
-function isGroupExcluded(groupJid) {
+function isGroupEnabled(groupJid) {
     if (!groupJid) return false;
     return loadGroupOverrides()[groupJid] === true;
 }
-async function setGroupAntiDelete(sock, chatId, message, disable) {
+async function setGroupAntiDelete(sock, chatId, message, enable) {
+    // OWNER ONLY — resolved through the persisted owner list / lid map.
+    const senderJid = (message.key && (message.key.participant || message.key.senderPn || message.key.remoteJid)) || '';
+    const { isPrimaryOwner } = require('../lib/isOwner');
+    if (!isPrimaryOwner(senderJid, sock, message)) {
+        return sock.sendMessage(chatId, { text: '⛔ *Owner only.* Anti-delete for groups can only be toggled by the configured bot owner.' }, { quoted: message });
+    }
     if (!chatId || !chatId.endsWith('@g.us')) {
-        return sock.sendMessage(chatId, { text: disable
-            ? '❌ *.stopdeletehere* only works inside a group — it turns anti-delete off for that specific group.'
-            : '❌ *.startdeletehere* only works inside a group — it re-enables anti-delete for that specific group.' }, { quoted: message });
+        return sock.sendMessage(chatId, { text: enable
+            ? '❌ *.startdeletehere* only works inside a group — it turns anti-delete ON for that specific group.'
+            : '❌ *.stopdeletehere* only works inside a group — it turns anti-delete OFF for that specific group.' }, { quoted: message });
     }
     const map = loadGroupOverrides();
-    if (disable) map[chatId] = true; else delete map[chatId];
+    if (enable) map[chatId] = true; else delete map[chatId];
     saveGroupOverrides(map);
-    return sock.sendMessage(chatId, { text: disable
-        ? '🚫 *Anti-delete disabled for this group.*\n\nDeleted messages in THIS group will no longer be recovered. Anti-delete stays active everywhere else.'
-        : '✅ *Anti-delete enabled for this group.*\n\nDeleted messages in THIS group will be recovered again (subject to the sender\'s own anti-delete preference and the global setting).' }, { quoted: message });
+    return sock.sendMessage(chatId, { text: enable
+        ? '✅ *Anti-delete enabled for THIS group only.*\n\nDeleted messages in this group will now be recovered to the owner\'s DM. All other groups stay disabled.'
+        : '🚫 *Anti-delete disabled for this group.*\n\nDeleted messages in this group will no longer be recovered. Private chats are unaffected.' }, { quoted: message });
 }
-const stopDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, true);
-const startDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, false);
+const stopDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, false);
+const startDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, true);
 
 // Command Handler
 async function handleAntideleteCommand(sock, chatId, message, match) {
@@ -175,7 +184,11 @@ async function handleAntideleteCommand(sock, chatId, message, match) {
 
     if (!match) {
         return sock.sendMessage(chatId, {
-            text: `*ANTIDELETE SETUP*\n\nCurrent Status: ${config.enabled ? '✅ Enabled' : '❌ Disabled'}\n\n*${PREFIX}antidelete on* - Enable\n*${PREFIX}antidelete off* - Disable`
+            text: `*ANTIDELETE POLICY*
+
+• Private chats: ✅ ALWAYS active — deleted messages are recovered to the owner's DM.
+• Groups: ❌ OFF by default. The owner enables a specific group with ${PREFIX}startdeletehere and disables it with ${PREFIX}stopdeletehere. Settings persist across restarts.
+• Only the configured owner can change these settings.`
         }, {quoted: message});
     }
 
@@ -218,13 +231,13 @@ async function storeMessage(sock, message) {
         const messageId = message.key.id;
         const sender = message.key.participant || message.key.remoteJid;
 
-        // Store when the owner's global antidelete is on OR this sender has a
-        // personal antidelete preference. Opted-out senders (override OFF with
-        // global OFF) are not captured at all.
-        const mine = userSettings.get(sender, 'antidelete');
+        // CAPTURE POLICY (V2): private chats are ALWAYS captured. Groups are
+        // captured only when the owner enabled anti-delete for that specific
+        // group via .startdeletehere (persisted in antidelete-groups.json).
         const resolvedSender = resolveLidToPhone(sender);
-        if (!config.enabled && mine !== true) {
-            console.log(`[antidelete-store] skipped (off): id=${messageId} sender=${sender} senderPn=${message.key.senderPn || '-'} resolved=${resolvedSender || '-'} chat=${message.key.remoteJid}`);
+        const isGroupMsg = message.key.remoteJid && message.key.remoteJid.endsWith('@g.us');
+        if (isGroupMsg && !isGroupEnabled(message.key.remoteJid)) {
+            console.log(`[antidelete-store] skipped (group not enabled): id=${messageId} chat=${message.key.remoteJid}`);
             return;
         }
         console.log(`[antidelete-store] stored: id=${messageId} sender=${sender} senderPn=${message.key.senderPn || '-'} resolved=${resolvedSender || '-'} chat=${message.key.remoteJid} type=${message.message?.conversation ? 'text' : Object.keys(message.message || {})[0]}`);
@@ -360,7 +373,11 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
 
         const messageId = revocationMessage.message.protocolMessage.key.id;
         const deletedBy = revocationMessage.participant || revocationMessage.key.participant || revocationMessage.key.remoteJid;
-        const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+        // Recovery destination is ALWAYS the configured owner's DM.
+        const { resolveOwnerNumber: _resolveOwnerNumber } = require('../lib/isOwner');
+        const ownerNumber = (_resolveOwnerNumber && _resolveOwnerNumber())
+            ? _resolveOwnerNumber() + '@s.whatsapp.net'
+            : (sock.user.id.split(':')[0] + '@s.whatsapp.net');
         // LID normalization: the deleter may be keyed by @lid; resolve to the
         // real phone for matching and display.
         const deletedByResolved = resolveLidToPhone(deletedBy) || deletedBy;
@@ -398,22 +415,16 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         //                   (unchanged legacy path), gated by the global config.
         const isGroupChat = Boolean(original.group);
 
-        // Per-group opt-out: THIS group disabled anti-delete for itself.
-        // Every other group and private chat keep the normal behaviour.
-        if (isGroupChat && isGroupExcluded(original.group)) {
-            console.log(`[antidelete] Group ${original.group} opted out (.stopdeletehere) — skipping recovery for ${messageId}`);
+        // RECOVERY POLICY (V2): groups recover ONLY if the owner enabled that
+        // group (.startdeletehere); private chats ALWAYS recover. Recovered
+        // messages are forwarded to the OWNER's DM — never to senders — so a
+        // recovery can never duplicate into a group or another user's chat.
+        if (isGroupChat && !isGroupEnabled(original.group)) {
+            console.log(`[antidelete] Group ${original.group} not enabled (.startdeletehere) — skipping recovery for ${messageId}`);
             return;
         }
 
-        if (isGroupChat) {
-            const mine = userSettings.get(sender, 'antidelete');
-            const effective = mine !== undefined ? mine : config.enabled === true;
-            if (!effective) return; // sender opted out and no global mandate
-        } else if (!config.enabled) {
-            return; // private chat: legacy behaviour requires the global toggle
-        }
-
-        const recipient = isGroupChat ? original.group : ownerNumber;
+        const recipient = ownerNumber;
 
         const senderName = sender.split('@')[0];
         const groupName = original.group ? (await sock.groupMetadata(original.group)).subject : '';
@@ -529,6 +540,6 @@ module.exports = {
     storeMessage,
     stopDeleteHereCommand,
     startDeleteHereCommand,
-    isGroupExcluded,
+    isGroupEnabled,
     setGroupAntiDelete
 };

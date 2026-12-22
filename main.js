@@ -1367,14 +1367,17 @@ case userMessage.startsWith(PREFIX+'pin') &&
                 break;
             }
 
-            // Per-group anti-delete opt-out — ANY group member (user or admin)
-            // may toggle it for THEIR OWN group only; global setting untouched.
+            // Per-group anti-delete opt-IN — CONFIGURED OWNER ONLY, and only
+            // for the group where it is run (enforced again inside the
+            // handler). Groups are OFF by default; settings persist.
             case userMessage === (PREFIX+'stopdeletehere'):
-                await stopDeleteHereCommand(sock, chatId, message);
+                if (isOwnerOrSudoCheck) await stopDeleteHereCommand(sock, chatId, message);
+                else await sock.sendMessage(chatId, { text: '⛔ *Owner only.* Only the configured bot owner can toggle group anti-delete.' }, { quoted: message });
                 commandExecuted = true;
                 break;
             case userMessage === (PREFIX+'startdeletehere'):
-                await startDeleteHereCommand(sock, chatId, message);
+                if (isOwnerOrSudoCheck) await startDeleteHereCommand(sock, chatId, message);
+                else await sock.sendMessage(chatId, { text: '⛔ *Owner only.* Only the configured bot owner can toggle group anti-delete.' }, { quoted: message });
                 commandExecuted = true;
                 break;
             case userMessage.startsWith(PREFIX+'channelreact'):
