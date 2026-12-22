@@ -165,8 +165,8 @@ async function setGroupAntiDelete(sock, chatId, message, enable) {
     if (enable) map[chatId] = true; else delete map[chatId];
     saveGroupOverrides(map);
     return sock.sendMessage(chatId, { text: enable
-        ? '✅ *Anti-delete enabled for THIS group only.*\n\nDeleted messages in this group will now be recovered to the owner\'s DM. All other groups stay disabled.'
-        : '🚫 *Anti-delete disabled for this group.*\n\nDeleted messages in this group will no longer be recovered. Private chats are unaffected.' }, { quoted: message });
+        ? '✅ *Anti-delete enabled for THIS group only.*\n\nDeleted messages in this group will be recovered and reposted into this group. All other groups stay disabled.'
+        : '🚫 *Anti-delete disabled for this group.*\n\nDeleted messages in this group will no longer be recovered here. Private chats are unaffected.' }, { quoted: message });
 }
 const stopDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, false);
 const startDeleteHereCommand = (sock, chatId, message) => setGroupAntiDelete(sock, chatId, message, true);
@@ -416,15 +416,17 @@ async function handleMessageRevocation(sock, revocationMessage, _legacyArg = und
         const isGroupChat = Boolean(original.group);
 
         // RECOVERY POLICY (V2): groups recover ONLY if the owner enabled that
-        // group (.startdeletehere); private chats ALWAYS recover. Recovered
-        // messages are forwarded to the OWNER's DM — never to senders — so a
-        // recovery can never duplicate into a group or another user's chat.
+        // group (.startdeletehere), and the recovered message is reposted INTO
+        // THAT GROUP; private chats ALWAYS recover to the owner's DM. One
+        // group's activation never affects another group.
         if (isGroupChat && !isGroupEnabled(original.group)) {
             console.log(`[antidelete] Group ${original.group} not enabled (.startdeletehere) — skipping recovery for ${messageId}`);
             return;
         }
 
-        const recipient = ownerNumber;
+        // Route: group deletions recover INTO THE SAME GROUP (owner-enabled
+        // groups only); private deletions recover to the OWNER's DM.
+        const recipient = isGroupChat ? original.group : ownerNumber;
 
         const senderName = sender.split('@')[0];
         const groupName = original.group ? (await sock.groupMetadata(original.group)).subject : '';
