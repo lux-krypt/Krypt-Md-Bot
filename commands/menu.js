@@ -46,17 +46,15 @@ function clip(s, w) {
 
 const TOP = (icon, label) => {
     const inner = `${icon || ''} ${m(label)}`.trim();
-    return `╭─〔 ${inner} 〕${'─'.repeat(Math.max(3, BODY_W + 2 - dispW(inner) - 3))}╮`;
+    return `╭─〔 ${inner} 〕`;
 };
-const DIV = '├' + '─'.repeat(BODY_W) + '┤';
-const BOTTOM = (label) => {
-    const inner = label ? `〔 ${label} 〕` : '';
-    const dashes = Math.max(3, BODY_W + 2 - dispW(inner) - 3);
-    const left = Math.floor(dashes / 2);
-    return `╰${'─'.repeat(left)}${inner}${'─'.repeat(dashes - left)}╯`;
+const SEC = (icon, label) => {
+    const inner = `${icon || ''} ${m(label)}`.trim();
+    return `├─ ${inner}`;
 };
-const ROW = (s) => `│${rpad(s, BODY_W)}│`;
-const BLANK = () => ROW('');
+const ENDSEC = (icon, label) => `└─ ${icon || ''} ${label}`.trimEnd();
+const ROW = (s) => `│${s}`;
+const BLANK = () => '│';
 
 // ── Modules: icons + presentation labels (registry slugs unchanged) ──────────
 const FEATURED = [
@@ -159,49 +157,40 @@ async function sendOverview(sock, chatId, message) {
 
     const lines = [
         TOP('⬡', 'LUX KRYPT MD'),
-        ROW(`  ${m('WHATSAPP')} • ${m('AUTOMATION')}`),
-        DIV,
+        ROW(`  ${m('WHATSAPP')} • ${m('AUTOMATION ENGINE')}`),
         BLANK(),
-        ROW(`  ◈ ${m('ACCOUNT')}`),
+        SEC('◈', 'ACCOUNT'),
         ROW(`  ├─ User     › ${name}`),
         ROW(`  ├─ Access   › ${owner ? 'OWNER' : 'USER'}`),
         ROW(`  └─ Prefix   › [ ${PREFIX} ]`),
         BLANK(),
-        ROW(`  ◈ ${m('SYSTEM')}`),
+        SEC('◈', 'SYSTEM'),
         ROW(`  ├─ Uptime   › ${uptimeStr()}`),
         ROW(`  └─ Status   › ● ${connectionStatus(sock)}`),
         BLANK(),
-        DIV,
-        ROW(`  ⬡ ${m('MODULES')}`),
-        BLANK(),
+        SEC('⬡', 'MODULES'),
+        ROW('  │'),
     ];
     FEATURED.forEach((f, i) => {
         const cat = cats.find(c => c.slug === f.slug);
         if (!cat) return;
-        lines.push(ROW(`  [${pad2(i + 1)}] ${f.icon} ${rpad(f.nav, 9)}› ${PREFIX}menu ${cat.slug}`));
+        lines.push(ROW(`  ├─ [${pad2(i + 1)}] ${f.icon} ${rpad(f.nav, 8)}› ${PREFIX}menu ${cat.slug}`));
     });
-    lines.push(
-        BLANK(),
-        ROW(`  ⊞ ${m('EXTRA')}`),
-    );
-    const exNames = extras.map(c => c.title);
+    lines.push(ROW(`  └─ ⊞ ${m('EXTRA')}`));
+    const exNames = extras.map(c => `${MODULE_ICONS[c.slug] || ''} ${c.title}`.trim());
     for (let i = 0; i < exNames.length; i += 2) {
-        const n1 = rpad(clip(exNames[i], 14), 16);
-        const n2 = clip(exNames[i + 1] || '', 14);
-        lines.push(ROW(`    ${n1}${n2 ? ' ' + n2 : ''}`));
+        const pair = exNames.slice(i, i + 2).map(n => clip(n, 17)).join(' • ');
+        lines.push(ROW(`       ${pair}`));
     }
     lines.push(
         BLANK(),
-        DIV,
-        ROW(`  ⌘ ${m('NAVIGATION')}`),
-        ROW(`  ▸ ${PREFIX}menu <category>`),
-        ROW(`  ▸ ${PREFIX}menu search <query>`),
-        ROW(`  ▸ ${PREFIX}menu details <cmd>`),
-        BLANK(),
-        BOTTOM('v2.0'),
+        ENDSEC('⌘', m('NAVIGATION')),
+        `   ▸ ${PREFIX}menu <category>`,
+        `   ▸ ${PREFIX}menu search <query>`,
+        `   ▸ ${PREFIX}menu details <cmd>`,
     );
 
-    await sendText(sock, chatId, message, lines.join('\n'), true);
+    await sendText(sock, chatId, message, lines.filter((l, i) => !(l === '│' && lines[i - 1] === '│')).join('\n'), true);
 }
 
 // ── Category card (V13: ▸ rows, paged, Usage line when metadata exists) ─────
@@ -225,7 +214,7 @@ async function sendCategoryMenu(sock, chatId, message, input) {
             ROW(`  Try: ${cats.slice(0, 3).map(c => `${PREFIX}menu ${c.slug}`).join(' ')}`),
             ROW(`  Or:  ${PREFIX}menu`),
             BLANK(),
-            BOTTOM('.menu to return'),
+            ENDSEC('⌘', `${PREFIX}menu to return`),
         ].join('\n') }, { quoted: message });
     }
 
@@ -255,10 +244,10 @@ async function sendCategoryMenu(sock, chatId, message, input) {
         lines.push(ROW(`  Page › ${pad2(page)} / ${pad2(pages)}   Total › ${count}`));
         if (page < pages) lines.push(ROW(`  Next › ${PREFIX}menu ${cat.slug} ${page + 1}`));
     }
-    if (firstUsage) lines.push(ROW(`  Usage › ${clip(firstUsage, BODY_W - 10)}`));
-    lines.push(BLANK(), BOTTOM('.menu to return'));
+    if (firstUsage) lines.push(ROW(`  Usage › ${clip(firstUsage, 22)}`));
+    lines.push(BLANK(), ENDSEC('⌘', `${PREFIX}menu to return`));
 
-    await sock.sendMessage(chatId, { text: lines.join('\n') }, { quoted: message });
+    await sock.sendMessage(chatId, { text: lines.filter((l, i) => !(l === '│' && lines[i - 1] === '│')).join('\n') }, { quoted: message });
 }
 
 // ── Command profile (V13 framing) ────────────────────────────────────────────
@@ -285,12 +274,12 @@ async function sendDetailsMenu(sock, chatId, message, query) {
                 ROW(`  ▸ ${m('CATEGORY')} ${clip(cat.title, 22)}`),
                 BLANK(),
                 ROW(`  ${m('DESCRIPTION')}`),
-                ROW(`  ${clip(desc || 'Registered command', BODY_W - 4)}`),
+                ROW(clip(desc || 'Registered command', 30)),
                 BLANK(),
                 ROW(`  ▸ ${m('USAGE')}    ${cmd}`),
                 ROW(`  ▸ ${m('STATUS')}   ● ${cmd.includes('(owner)') ? 'OWNER ONLY' : 'ACTIVE'}`),
                 BLANK(),
-                BOTTOM('.menu to return'),
+                ENDSEC('⌘', `${PREFIX}menu to return`),
             ].join('\n') }, { quoted: message });
         }
     }
@@ -325,14 +314,14 @@ async function sendSearchMenu(sock, chatId, message, query) {
         ...found.slice(0, shown).map((c, i) =>
             ROW(`  ${i === shown - 1 ? '└─' : '├─'} ${pad2(i + 1)}  › ${c}`)),
     ];
-    if (total > shown) lines.push(ROW(`  … and ${total - shown} more`));
+    if (total > shown) lines.push(ROW(`  ... and ${total - shown} more`));
     lines.push(
         BLANK(),
         total ? ROW(`  ▸ ${PREFIX}menu details <cmd>`) : ROW(`  ▸ ${PREFIX}menu for the full index`),
         BLANK(),
-        BOTTOM('.menu to return'),
+        ENDSEC('⌘', `${PREFIX}menu to return`),
     );
-    await sock.sendMessage(chatId, { text: lines.join('\n') }, { quoted: message });
+    await sock.sendMessage(chatId, { text: lines.filter((l, i) => !(l === '│' && lines[i - 1] === '│')).join('\n') }, { quoted: message });
 }
 
 // ── Browser (.menu browse) ───────────────────────────────────────────────────
@@ -350,7 +339,7 @@ async function sendCategoryBrowser(sock, chatId, message) {
         BLANK(),
         ROW(`  ${getTotalCommands()} commands total`),
         BLANK(),
-        BOTTOM('.menu to return'),
+        ENDSEC('⌘', `${PREFIX}menu to return`),
     ].join('\n') }, { quoted: message });
 }
 
