@@ -1,11 +1,10 @@
 'use strict';
 /**
- * Lux Krypt Md — menu system V12 (approved design).
- * Boxed Unicode terminal aesthetic with wide dividers, mathematical
- * typography for headings and branding only, readable command names in a
- * two-column grid, tree-structured system info. Everything generated from
- * the live registry — commands, category names and counts are never
- * hardcoded. Text-only: no interactive buttons or list messages.
+ * Lux Krypt Md — menu system V13 (approved thin-frame design).
+ * `│` framed cards, `▸ command   description` rows, per-module icons,
+ * tree-style account block. Commands, categories and counts come from the
+ * live registry; descriptions only from registry help metadata — never
+ * invented. Text-only, no interactive elements. No phone numbers/JIDs.
  */
 const PREFIX = require('../settings').prefix || '.';
 const fs = require('fs');
@@ -19,32 +18,58 @@ const MENU_HEADER_PATH = path.join(__dirname, '../assets/menu-header.png');
 let MENU_HEADER_BUFFER = null;
 try { MENU_HEADER_BUFFER = fs.readFileSync(MENU_HEADER_PATH); } catch { /* text-only */ }
 
-// ── Typography: mathematical monospace for HEADINGS/BRANDING only ────────────
+// ── Typography: math font for headings/branding only ────────────────────────
 const MONO_MAP = {};
 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D670 + i));
 'abcdefghijklmnopqrstuvwxyz'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D68A + i));
 '0123456789'.split('').forEach((c, i) => MONO_MAP[c] = String.fromCodePoint(0x1D7F6 + i));
 const m = (s) => String(s).split('').map(c => MONO_MAP[c] || c).join('');
 
-const RULE = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
-const TOP = `╭━━━━━━━━━━〔 ⌬ ${m('LUX KRYPT MD')} 〕━━━━━━━━━━╮`;
-const BOTTOM = `╰━━━━━━━━━━━━━━〔 ${m('LUX KRYPT')} 〕━━━━━━━━━━━━━━╯`;
+// ── Frame (approved thin design) ─────────────────────────────────────────────
+const BODY_W = 34;                          // inner width between │ bars
 const pad2 = (n) => String(n).padStart(2, '0');
 
-// Presentation labels for the six featured modules (registry slugs unchanged).
+// Display width: mathematical-alphabet glyphs render ~2 cells on WhatsApp.
+const isMathCh = (ch) => {
+    const c = ch.codePointAt(0);
+    return c >= 0x1D400 && c <= 0x1D7FF;
+};
+function dispW(s) { return [...String(s)].length; }
+function rpad(s, w) { s = String(s); const d = dispW(s); return d >= w ? s : s + ' '.repeat(w - d); }
+function clip(s, w) {
+    s = String(s);
+    if (dispW(s) <= w) return s;
+    let out = ''; let d = 0;
+    for (const ch of s) { if (d + 1 > w - 1) break; out += ch; d += 1; }
+    return out + '…';
+}
+
+const TOP = (icon, label) => {
+    const inner = `${icon || ''} ${m(label)}`.trim();
+    return `╭─〔 ${inner} 〕${'─'.repeat(Math.max(3, BODY_W + 2 - dispW(inner) - 3))}╮`;
+};
+const DIV = '├' + '─'.repeat(BODY_W) + '┤';
+const BOTTOM = (label) => {
+    const inner = label ? `〔 ${label} 〕` : '';
+    const dashes = Math.max(3, BODY_W + 2 - dispW(inner) - 3);
+    const left = Math.floor(dashes / 2);
+    return `╰${'─'.repeat(left)}${inner}${'─'.repeat(dashes - left)}╯`;
+};
+const ROW = (s) => `│${rpad(s, BODY_W)}│`;
+const BLANK = () => ROW('');
+
+// ── Modules: icons + presentation labels (registry slugs unchanged) ──────────
 const FEATURED = [
-    { slug: 'main',  label: 'CORE SYSTEM',       icon: '⏎' },
-    { slug: 'ai',    label: 'NEURAL ENGINE',     icon: '⟡' },
-    { slug: 'aiimg', label: 'IMAGE STUDIO',      icon: '◈' },
-    { slug: 'media', label: 'MEDIA SUITE',       icon: '≹' },
-    { slug: 'groups', label: 'GROUP CONTROL',    icon: '◉' },
-    { slug: 'mod',   label: 'MODERATION SHIELD', icon: '⛨' },
+    { slug: 'main',   label: 'CORE SYSTEM',       icon: '⌬', nav: 'Core' },
+    { slug: 'ai',     label: 'NEURAL ENGINE',     icon: '✦', nav: 'Neural' },
+    { slug: 'aiimg',  label: 'IMAGE STUDIO',      icon: '◰', nav: 'Studio' },
+    { slug: 'media',  label: 'MEDIA SUITE',       icon: '▷', nav: 'Media' },
+    { slug: 'groups', label: 'GROUP CONTROL',     icon: '◎', nav: 'Group' },
+    { slug: 'mod',    label: 'MODERATION SHIELD', icon: '⛨', nav: 'Shield' },
 ];
-// Icons for every registry module (used consistently across all menu views).
-const MODULE_ICONS = { main: '⌘', ai: '⟡', aiimg: '◈', download: '⤓', media: '≹',
-    groups: '◉', mod: '❖', automation: '✦', status: '◔', search: '⌕',
+const MODULE_ICONS = { main: '⌬', ai: '✦', aiimg: '◰', download: '⤓', media: '▷',
+    groups: '◎', mod: '⛨', automation: '✦', status: '◔', search: '⌕',
     utils: '⚙', fun: '♪', economy: '◆', owner: '⌘', config: '⚙', multi: '⇄' };
-const COLW = 13; // two-column command grid: first column width
 
 function visibleCategories() { return CATEGORIES.filter(c => getRealCmds(c.cmds).length > 0); }
 function getRealCmds(cmds) { return cmds.filter(c => c.startsWith(PREFIX)); }
@@ -96,88 +121,7 @@ function sendText(sock, chatId, message, text, withImage = false) {
     return sock.sendMessage(chatId, { text }, { quoted: message });
 }
 
-// ── Two-column command grid (guards against mobile wrapping) ─────────────────
-function twoCol(cmds) {
-    const rows = [];
-    for (let i = 0; i < cmds.length; i += 2) {
-        const left = cmds[i].padEnd(COLW);
-        const right = cmds[i + 1] || '';
-        rows.push(`${left}${right}`.trimEnd());
-    }
-    return rows;
-}
-
-// ── Main menu (V12) ──────────────────────────────────────────────────────────
-const INDEX_DETAIL_CATS = 6;   // categories rendered as full trees in the index
-
-async function sendOverview(sock, chatId, message) {
-    const cats = visibleCategories();
-    const owner = requesterIsOwner(sock, message);
-    const name = profileName(sock, message);
-
-    const lines = [
-        TOP,
-        `┃`,
-        `┃          ${m('WHATSAPP')}  •  ${m('AUTOMATION')}`,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  ◈ ${m('ACCOUNT OVERVIEW')}`,
-        `┃`,
-        `┃  ┌─ IDENTITY`,
-        `┃  │  NAME       ${name}`,
-        `┃  │  ACCESS     ${owner ? 'OWNER' : 'USER'}`,
-        `┃  │  PREFIX     ${PREFIX}`,
-        `┃  │`,
-        `┃  └─ SYSTEM`,
-        `┃     UPTIME     ${uptimeStr()}`,
-        `┃     STATE      ${connectionStatus(sock)} · ${currentMode()}`,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  ⌬ ${m('COMMAND ARCHITECTURE')}`,
-        `┃`,
-    ];
-    const detailed = FEATURED.filter(f => cats.some(c => c.slug === f.slug));
-    detailed.forEach((feat, ci) => {
-        const cat = cats.find(c => c.slug === feat.slug);
-        if (!cat) return;
-        const cmds = getRealCmds(cat.cmds);
-        const head = ci === detailed.length - 1 ? '└─' : '├─';
-        lines.push(`┃  ${head} ${pad2(ci + 1)}  ${feat.icon} ${m(feat.label)}`);
-        lines.push(`┃  │`);
-        twoCol(cmds.slice(0, 8)).forEach(r => lines.push(`┃  │  ${r}`));
-        if (cmds.length > 8) lines.push(`┃  │  … and ${cmds.length - 8} more`);
-        lines.push(`┃  │`);
-    });
-    const rest = cats.filter(c => !FEATURED.some(f => f.slug === c.slug));
-    if (rest.length) {
-        lines.push(`┃  ◈ ${m('MORE MODULES')}`);
-        lines.push(`┃`);
-        const names = rest.map(c => `${MODULE_ICONS[c.slug] || '◈'} ${c.title}`);
-        for (let i = 0; i < names.length; i += 2) {
-            lines.push(`┃  ${names.slice(i, i + 2).map(n => n.padEnd(24)).join(' ').trimEnd()}`);
-        }
-    }
-    lines.push(
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  ⌘ ${m('NAVIGATION')}`,
-        `┃`,
-        `┃  ▸ ${PREFIX}menu <category>`,
-        `┃  ▸ ${PREFIX}menu search <query>`,
-        `┃  ▸ ${PREFIX}menu details <command>`,
-        `┃`,
-        BOTTOM,
-    );
-
-    await sendText(sock, chatId, message, lines.join('\n'), true);
-}
-
-// ── Category menu (V12: module info + spaced two-col tree) ───────────────────
-const CMDS_PER_PAGE = 12;
-
+// ── Registry help metadata (descriptions never invented) ─────────────────────
 function helpMap(cat) {
     const map = {};
     for (const line of (cat.help || [])) {
@@ -193,6 +137,76 @@ function helpMap(cat) {
     return map;
 }
 
+// `▸ .cmd      <desc>` — display-width padded; desc only when metadata exists
+function cmdRows(cmds, descs) {
+    const rows = [];
+    for (const cmd of cmds) {
+        const bare = cmd.slice(PREFIX.length).split(' ')[0];
+        const desc = descs && descs[bare];
+        const label = rpad(`  ▸ ${cmd}`, 17);
+        rows.push(desc ? clip(`${label} ${desc}`, BODY_W - 1) : label.trimEnd());
+    }
+    return rows;
+}
+
+// ── Main menu (V13) ──────────────────────────────────────────────────────────
+async function sendOverview(sock, chatId, message) {
+    const owner = requesterIsOwner(sock, message);
+    const name = profileName(sock, message);
+    const cats = visibleCategories();
+    const featuredSlugs = FEATURED.map(f => f.slug);
+    const extras = cats.filter(c => !featuredSlugs.includes(c.slug));
+
+    const lines = [
+        TOP('⬡', 'LUX KRYPT MD'),
+        ROW(`  ${m('WHATSAPP')} • ${m('AUTOMATION')}`),
+        DIV,
+        BLANK(),
+        ROW(`  ◈ ${m('ACCOUNT')}`),
+        ROW(`  ├─ User     › ${name}`),
+        ROW(`  ├─ Access   › ${owner ? 'OWNER' : 'USER'}`),
+        ROW(`  └─ Prefix   › [ ${PREFIX} ]`),
+        BLANK(),
+        ROW(`  ◈ ${m('SYSTEM')}`),
+        ROW(`  ├─ Uptime   › ${uptimeStr()}`),
+        ROW(`  └─ Status   › ● ${connectionStatus(sock)}`),
+        BLANK(),
+        DIV,
+        ROW(`  ⬡ ${m('MODULES')}`),
+        BLANK(),
+    ];
+    FEATURED.forEach((f, i) => {
+        const cat = cats.find(c => c.slug === f.slug);
+        if (!cat) return;
+        lines.push(ROW(`  [${pad2(i + 1)}] ${f.icon} ${rpad(f.nav, 9)}› ${PREFIX}menu ${cat.slug}`));
+    });
+    lines.push(
+        BLANK(),
+        ROW(`  ⊞ ${m('EXTRA')}`),
+    );
+    const exNames = extras.map(c => c.title);
+    for (let i = 0; i < exNames.length; i += 2) {
+        const n1 = rpad(clip(exNames[i], 14), 16);
+        const n2 = clip(exNames[i + 1] || '', 14);
+        lines.push(ROW(`    ${n1}${n2 ? ' ' + n2 : ''}`));
+    }
+    lines.push(
+        BLANK(),
+        DIV,
+        ROW(`  ⌘ ${m('NAVIGATION')}`),
+        ROW(`  ▸ ${PREFIX}menu <category>`),
+        ROW(`  ▸ ${PREFIX}menu search <query>`),
+        ROW(`  ▸ ${PREFIX}menu details <cmd>`),
+        BLANK(),
+        BOTTOM('v2.0'),
+    );
+
+    await sendText(sock, chatId, message, lines.join('\n'), true);
+}
+
+// ── Category card (V13: ▸ rows, paged, Usage line when metadata exists) ─────
+const CMDS_PER_PAGE = 12;
+
 async function sendCategoryMenu(sock, chatId, message, input) {
     const cats = visibleCategories();
     let slugInput = String(input).trim();
@@ -203,18 +217,15 @@ async function sendCategoryMenu(sock, chatId, message, input) {
     const cat = findCategory(slugInput);
     if (!cat) {
         return sock.sendMessage(chatId, { text: [
-            TOP,
-            `┃`,
-            `┃       ${m('MODULE NOT FOUND')}`,
-            `┃`,
-            `┣${RULE}`,
-            `┃`,
-            `┃  "${input}" is not a registered category.`,
-            `┃`,
-            `┃  Try: ${cats.slice(0, 4).map(c => `${PREFIX}menu ${c.slug}`).join(' · ')}`,
-            `┃  Or:  ${PREFIX}menu`,
-            `┃`,
-            BOTTOM,
+            TOP('⬡', 'MODULE NOT FOUND'),
+            BLANK(),
+            ROW(`  "${clip(input, 24)}" is not a`),
+            ROW('  registered category.'),
+            BLANK(),
+            ROW(`  Try: ${cats.slice(0, 3).map(c => `${PREFIX}menu ${c.slug}`).join(' ')}`),
+            ROW(`  Or:  ${PREFIX}menu`),
+            BLANK(),
+            BOTTOM('.menu to return'),
         ].join('\n') }, { quoted: message });
     }
 
@@ -228,44 +239,29 @@ async function sendCategoryMenu(sock, chatId, message, input) {
     const page = Math.min(Math.max(1, parseInt(pageArg, 10) || 1), pages);
     const slice = cmds.slice((page - 1) * CMDS_PER_PAGE, page * CMDS_PER_PAGE);
 
+    const feat = FEATURED.find(f => f.slug === cat.slug);
+    const icon = feat ? feat.icon : (MODULE_ICONS[cat.slug] || '◈');
+    const label = feat ? feat.label : cat.title;
+    const descs = helpMap(cat);
+    const firstUsage = slice.find(c => descs[c.slice(PREFIX.length).split(' ')[0]]);
+
     const lines = [
-        TOP,
-        `┃`,
-        `┃  ${MODULE_ICONS[cat.slug] || '◈'}     ${m((cat.title) + ' COMMANDS')}`,
-        `┃       ━━━━━━━━━━━━━━━━━`,
-        `┃`,
-        `┃  ◈ ${m('MODULE INFO')}`,
-        `┃  TOTAL      ⟶ ${count} COMMANDS`,
-        `┃  CATEGORY   ⟶ ${cat.title}`,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
+        TOP(icon, label),
+        BLANK(),
+        ...cmdRows(slice, descs).map(r => ROW(r)),
+        BLANK(),
     ];
-    slice.forEach((cmd, i) => {
-        const branch = i === slice.length - 1 && (page * CMDS_PER_PAGE) >= count ? '└─' : '├─';
-        lines.push(`┃  ${branch} ${pad2((page - 1) * CMDS_PER_PAGE + i + 1)}  ⌁ ${cmd}`);
-        if (i < slice.length - 1) lines.push(`┃  │`);
-    });
-    lines.push(
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  ◈ PAGE       ⟶ ${pad2(page)} / ${pad2(pages)}`,
-        `┃  ◈ COMMANDS   ⟶ ${count}`,
-        `┃`,
-    );
-    if (page < pages) lines.push(`┃  ▸ ${PREFIX}menu ${cat.slug} ${page + 1}`);
-    lines.push(
-        `┃  ▸ ${PREFIX}help ${cat.slug}`,
-        `┃  ▸ ${PREFIX}menu ${m('back to the main menu')}`,
-        `┃`,
-        BOTTOM,
-    );
+    if (pages > 1) {
+        lines.push(ROW(`  Page › ${pad2(page)} / ${pad2(pages)}   Total › ${count}`));
+        if (page < pages) lines.push(ROW(`  Next › ${PREFIX}menu ${cat.slug} ${page + 1}`));
+    }
+    if (firstUsage) lines.push(ROW(`  Usage › ${clip(firstUsage, BODY_W - 10)}`));
+    lines.push(BLANK(), BOTTOM('.menu to return'));
 
     await sock.sendMessage(chatId, { text: lines.join('\n') }, { quoted: message });
 }
 
-// ── Command details (V12 profile) ────────────────────────────────────────────
+// ── Command profile (V13 framing) ────────────────────────────────────────────
 async function sendDetailsMenu(sock, chatId, message, query) {
     if (!query) {
         return sock.sendMessage(chatId, { text:
@@ -280,35 +276,21 @@ async function sendDetailsMenu(sock, chatId, message, query) {
             const bare = cmd.slice(PREFIX.length).split(' ')[0].toLowerCase();
             if (bare !== q) continue;
             if (!ownerSee && cmd.includes('(owner)')) continue;
-            const hMap = helpMap(cat);
-            const desc = hMap[bare];
+            const descs = helpMap(cat);
+            const desc = descs[bare];
             return sock.sendMessage(chatId, { text: [
-                TOP,
-                `┃`,
-                `┃       ${m('COMMAND PROFILE')}`,
-                `┃       ━━━━━━━━━━━━━━━━━`,
-                `┃`,
-                `┃  ◈ ${m('COMMAND')}`,
-                `┃`,
-                `┃     ${cmd.split(' ')[0]}`,
-                `┃`,
-                `┃  ◈ ${m('CATEGORY')}`,
-                `┃`,
-                `┃     ${cat.title}`,
-                `┃`,
-                `┃  ◈ ${m('DESCRIPTION')}`,
-                `┃`,
-                ...(desc ? desc.split('\n').map(d => `┃     ${d}`) : [`┃     Registered command — ${PREFIX}help ${cat.slug}`]),
-                `┃`,
-                `┃  ◈ ${m('USAGE')}`,
-                `┃`,
-                `┃     ${cmd}`,
-                `┃`,
-                `┃  ◈ ${m('STATUS')}`,
-                `┃`,
-                `┃     ● ${cmd.includes('(owner)') ? 'OWNER ONLY' : 'ACTIVE'}`,
-                `┃`,
-                BOTTOM,
+                TOP('⌬', 'COMMAND PROFILE'),
+                BLANK(),
+                ROW(`  ▸ ${m('COMMAND')}   ${cmd.split(' ')[0]}`),
+                ROW(`  ▸ ${m('CATEGORY')} ${clip(cat.title, 22)}`),
+                BLANK(),
+                ROW(`  ${m('DESCRIPTION')}`),
+                ROW(`  ${clip(desc || 'Registered command', BODY_W - 4)}`),
+                BLANK(),
+                ROW(`  ▸ ${m('USAGE')}    ${cmd}`),
+                ROW(`  ▸ ${m('STATUS')}   ● ${cmd.includes('(owner)') ? 'OWNER ONLY' : 'ACTIVE'}`),
+                BLANK(),
+                BOTTOM('.menu to return'),
             ].join('\n') }, { quoted: message });
         }
     }
@@ -317,7 +299,7 @@ async function sendDetailsMenu(sock, chatId, message, query) {
         { quoted: message });
 }
 
-// ── Search (V12) ─────────────────────────────────────────────────────────────
+// ── Search (V13) ─────────────────────────────────────────────────────────────
 async function sendSearchMenu(sock, chatId, message, query) {
     if (!query) {
         return sock.sendMessage(chatId, { text:
@@ -329,41 +311,27 @@ async function sendSearchMenu(sock, chatId, message, query) {
     for (const cat of CATEGORIES) {
         for (const c of cat.cmds) {
             if (!c.startsWith(PREFIX)) continue;
-            if (c.toLowerCase().replace(/^[$.]/, '').includes(q)) found.push({ cmd: c, cat });
+            if (c.toLowerCase().replace(/^[$.]/, '').includes(q)) found.push(c);
         }
     }
     const total = found.length;
+    const shown = Math.min(total, 12);
     const lines = [
-        TOP,
-        `┃`,
-        `┃        ${m('COMMAND SEARCH')}`,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  QUERY      ⟶ ${query}`,
-        `┃  MATCHES    ⟶ ${pad2(total)}`,
-        `┃`,
+        TOP('⌕', 'COMMAND SEARCH'),
+        BLANK(),
+        ROW(`  Query › ${clip(query, 24)}`),
+        ROW(`  Matches › ${pad2(total)}`),
+        BLANK(),
+        ...found.slice(0, shown).map((c, i) =>
+            ROW(`  ${i === shown - 1 ? '└─' : '├─'} ${pad2(i + 1)}  › ${c}`)),
     ];
-    if (total) {
-        lines.push(`┃  ┌─ ${pad2(1)}  ⌁ *${found[0].cmd}*`);
-        found.slice(1).forEach((f, i) => {
-            const branch = i === found.length - 2 ? '└─' : '├─';
-            lines.push(`┃  ${branch} ${pad2(i + 2)}  ⌁ *${f.cmd}*`);
-        });
-        lines.push(
-            `┃`,
-            `┣${RULE}`,
-            `┃`,
-            `┃  ▸ ${PREFIX}menu details <command>`,
-        );
-    } else {
-        lines.push(
-            `┃  No registered command matches "${query}".`,
-            `┃`,
-            `┃  ▸ ${PREFIX}menu for the full index`,
-        );
-    }
-    lines.push(`┃`, BOTTOM);
+    if (total > shown) lines.push(ROW(`  … and ${total - shown} more`));
+    lines.push(
+        BLANK(),
+        total ? ROW(`  ▸ ${PREFIX}menu details <cmd>`) : ROW(`  ▸ ${PREFIX}menu for the full index`),
+        BLANK(),
+        BOTTOM('.menu to return'),
+    );
     await sock.sendMessage(chatId, { text: lines.join('\n') }, { quoted: message });
 }
 
@@ -372,23 +340,17 @@ async function sendCategoryBrowser(sock, chatId, message) {
     const cats = visibleCategories();
     const lines = [];
     cats.forEach((c, i) => {
-        lines.push(`┃  ${pad2(i + 1)}  ${MODULE_ICONS[c.slug] || '◈'} ${c.title}`);
-        lines.push(`┃      ⟶ ${PREFIX}menu ${c.slug} (${pad2(getRealCmds(c.cmds).length)})`);
+        lines.push(ROW(`  [${pad2(i + 1)}] ${(MODULE_ICONS[c.slug] || '◈') + ' ' + clip(c.title, 22)}`));
+        lines.push(ROW(`      › ${PREFIX}menu ${c.slug} (${getRealCmds(c.cmds).length})`));
     });
     await sock.sendMessage(chatId, { text: [
-        TOP,
-        `┃`,
-        `┃        ${m('MODULE BROWSER')}`,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
+        TOP('⬡', 'MODULE BROWSER'),
+        BLANK(),
         ...lines,
-        `┃`,
-        `┣${RULE}`,
-        `┃`,
-        `┃  ${getTotalCommands()} commands total`,
-        `┃`,
-        BOTTOM,
+        BLANK(),
+        ROW(`  ${getTotalCommands()} commands total`),
+        BLANK(),
+        BOTTOM('.menu to return'),
     ].join('\n') }, { quoted: message });
 }
 
@@ -416,7 +378,6 @@ function sessionOwnerName(sock, message) {
 
 module.exports = menuCommand;
 module.exports.m = m;
-module.exports.RULE = RULE;
 module.exports.getRealCmds = getRealCmds;
 module.exports.visibleCategories = visibleCategories;
 module.exports.getTotalCommands = getTotalCommands;
