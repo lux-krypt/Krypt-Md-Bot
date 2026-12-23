@@ -30,6 +30,20 @@ const RULE = '━━━━━━━━━━━━━━━━━━━━━━
 const TOP = `╭━━━━━━━━━━〔 ⌬ ${m('LUX KRYPT MD')} 〕━━━━━━━━━━╮`;
 const BOTTOM = `╰━━━━━━━━━━━━━━〔 ${m('LUX KRYPT')} 〕━━━━━━━━━━━━━━╯`;
 const pad2 = (n) => String(n).padStart(2, '0');
+
+// Presentation labels for the six featured modules (registry slugs unchanged).
+const FEATURED = [
+    { slug: 'main',  label: 'CORE SYSTEM',       icon: '⏎' },
+    { slug: 'ai',    label: 'NEURAL ENGINE',     icon: '⟡' },
+    { slug: 'aiimg', label: 'IMAGE STUDIO',      icon: '◈' },
+    { slug: 'media', label: 'MEDIA SUITE',       icon: '≹' },
+    { slug: 'groups', label: 'GROUP CONTROL',    icon: '◉' },
+    { slug: 'mod',   label: 'MODERATION SHIELD', icon: '⛨' },
+];
+// Icons for every registry module (used consistently across all menu views).
+const MODULE_ICONS = { main: '⌘', ai: '⟡', aiimg: '◈', download: '⤓', media: '≹',
+    groups: '◉', mod: '❖', automation: '✦', status: '◔', search: '⌕',
+    utils: '⚙', fun: '♪', economy: '◆', owner: '⌘', config: '⚙', multi: '⇄' };
 const COLW = 13; // two-column command grid: first column width
 
 function visibleCategories() { return CATEGORIES.filter(c => getRealCmds(c.cmds).length > 0); }
@@ -124,23 +138,25 @@ async function sendOverview(sock, chatId, message) {
         `┃  ⌬ ${m('COMMAND ARCHITECTURE')}`,
         `┃`,
     ];
-    const detailed = cats.slice(0, INDEX_DETAIL_CATS);
-    detailed.forEach((cat, ci) => {
+    const detailed = FEATURED.filter(f => cats.some(c => c.slug === f.slug));
+    detailed.forEach((feat, ci) => {
+        const cat = cats.find(c => c.slug === feat.slug);
+        if (!cat) return;
         const cmds = getRealCmds(cat.cmds);
         const head = ci === detailed.length - 1 ? '└─' : '├─';
-        lines.push(`┃  ${head} ${pad2(ci + 1)}  ◈ ${m(cat.title)}`);
+        lines.push(`┃  ${head} ${pad2(ci + 1)}  ${feat.icon} ${m(feat.label)}`);
         lines.push(`┃  │`);
         twoCol(cmds.slice(0, 8)).forEach(r => lines.push(`┃  │  ${r}`));
         if (cmds.length > 8) lines.push(`┃  │  … and ${cmds.length - 8} more`);
         lines.push(`┃  │`);
     });
-    const rest = cats.slice(INDEX_DETAIL_CATS);
+    const rest = cats.filter(c => !FEATURED.some(f => f.slug === c.slug));
     if (rest.length) {
         lines.push(`┃  ◈ ${m('MORE MODULES')}`);
         lines.push(`┃`);
-        const names = rest.map(c => c.title);
-        for (let i = 0; i < names.length; i += 3) {
-            lines.push(`┃  ${names.slice(i, i + 3).map(n => n.padEnd(13)).join(' ').trimEnd()}`);
+        const names = rest.map(c => `${MODULE_ICONS[c.slug] || '◈'} ${c.title}`);
+        for (let i = 0; i < names.length; i += 2) {
+            lines.push(`┃  ${names.slice(i, i + 2).map(n => n.padEnd(24)).join(' ').trimEnd()}`);
         }
     }
     lines.push(
@@ -215,7 +231,7 @@ async function sendCategoryMenu(sock, chatId, message, input) {
     const lines = [
         TOP,
         `┃`,
-        `┃       ${m((cat.title) + ' COMMANDS')}`,
+        `┃  ${MODULE_ICONS[cat.slug] || '◈'}     ${m((cat.title) + ' COMMANDS')}`,
         `┃       ━━━━━━━━━━━━━━━━━`,
         `┃`,
         `┃  ◈ ${m('MODULE INFO')}`,
@@ -241,6 +257,7 @@ async function sendCategoryMenu(sock, chatId, message, input) {
     if (page < pages) lines.push(`┃  ▸ ${PREFIX}menu ${cat.slug} ${page + 1}`);
     lines.push(
         `┃  ▸ ${PREFIX}help ${cat.slug}`,
+        `┃  ▸ ${PREFIX}menu ${m('back to the main menu')}`,
         `┃`,
         BOTTOM,
     );
@@ -355,7 +372,7 @@ async function sendCategoryBrowser(sock, chatId, message) {
     const cats = visibleCategories();
     const lines = [];
     cats.forEach((c, i) => {
-        lines.push(`┃  ${pad2(i + 1)}  ${c.title}`);
+        lines.push(`┃  ${pad2(i + 1)}  ${MODULE_ICONS[c.slug] || '◈'} ${c.title}`);
         lines.push(`┃      ⟶ ${PREFIX}menu ${c.slug} (${pad2(getRealCmds(c.cmds).length)})`);
     });
     await sock.sendMessage(chatId, { text: [
