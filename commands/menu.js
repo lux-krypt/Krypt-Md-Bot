@@ -58,13 +58,18 @@ const BLANK = () => '│';
 
 // ── Modules: icons + presentation labels (registry slugs unchanged) ──────────
 const FEATURED = [
-    { slug: 'main',   label: 'CORE SYSTEM',       icon: '⌬', nav: 'Core' },
-    { slug: 'ai',     label: 'NEURAL ENGINE',     icon: '✦', nav: 'Neural' },
-    { slug: 'aiimg',  label: 'IMAGE STUDIO',      icon: '◰', nav: 'Studio' },
-    { slug: 'media',  label: 'MEDIA SUITE',       icon: '▷', nav: 'Media' },
-    { slug: 'groups', label: 'GROUP CONTROL',     icon: '◎', nav: 'Group' },
-    { slug: 'mod',    label: 'MODERATION SHIELD', icon: '⛨', nav: 'Shield' },
+    { slug: 'core',   label: 'CORE SYSTEM',       icon: '⌬' },
+    { slug: 'ai',     label: 'NEURAL ENGINE',     icon: '✦' },
+    { slug: 'image',  label: 'IMAGE STUDIO',      icon: '◰' },
+    { slug: 'media',  label: 'MEDIA SUITE',       icon: '▷' },
+    { slug: 'group',  label: 'GROUP CONTROL',     icon: '◎' },
+    { slug: 'mod',    label: 'MODERATION SHIELD', icon: '⛨' },
 ];
+// Short presentation names for the EXTRA block (registry slugs unchanged).
+const EXTRA_LABELS = { download: 'Downloads', automation: 'Automation', status: 'Status',
+    search: 'Search', utils: 'Utilities', fun: 'Games', economy: 'Economy',
+    owner: 'Owner', config: 'Bot', multi: 'Multi-Account' };
+FEATURED.forEach(f => { f.navName = () => f.slug === 'ai' ? 'Neural' : f.slug.charAt(0).toUpperCase() + f.slug.slice(1); });
 const MODULE_ICONS = { main: '⌬', ai: '✦', aiimg: '◰', download: '⤓', media: '▷',
     groups: '◎', mod: '⛨', automation: '✦', status: '◔', search: '⌕',
     utils: '⚙', fun: '♪', economy: '◆', owner: '⌘', config: '⚙', multi: '⇄' };
@@ -152,8 +157,8 @@ async function sendOverview(sock, chatId, message) {
     const owner = requesterIsOwner(sock, message);
     const name = profileName(sock, message);
     const cats = visibleCategories();
-    const featuredSlugs = FEATURED.map(f => f.slug);
-    const extras = cats.filter(c => !featuredSlugs.includes(c.slug));
+    const featuredReal = FEATURED.map(f => (findCategory(f.slug) || {}).slug);
+    const extras = cats.filter(c => !featuredReal.includes(c.slug));
 
     const lines = [
         TOP('⬡', 'LUX KRYPT MD'),
@@ -172,15 +177,14 @@ async function sendOverview(sock, chatId, message) {
         ROW('  │'),
     ];
     FEATURED.forEach((f, i) => {
-        const cat = cats.find(c => c.slug === f.slug);
+        const cat = findCategory(f.slug);
         if (!cat) return;
-        lines.push(ROW(`  ├─ [${pad2(i + 1)}] ${f.icon} ${rpad(f.nav, 8)}› ${PREFIX}menu ${cat.slug}`));
+        lines.push(ROW(`  ├─ [${pad2(i + 1)}] ${f.icon} ${rpad(f.navName(), 8)}› ${PREFIX}menu ${f.slug}`));
     });
     lines.push(ROW(`  └─ ⊞ ${m('EXTRA')}`));
-    const exNames = extras.map(c => `${MODULE_ICONS[c.slug] || ''} ${c.title}`.trim());
-    for (let i = 0; i < exNames.length; i += 2) {
-        const pair = exNames.slice(i, i + 2).map(n => clip(n, 17)).join(' • ');
-        lines.push(ROW(`       ${pair}`));
+    const exNames = extras.map(c => EXTRA_LABELS[c.slug] || c.title);
+    for (let i = 0; i < exNames.length; i += 3) {
+        lines.push(ROW(`       ${exNames.slice(i, i + 3).join(' • ')}`));
     }
     lines.push(
         BLANK(),
