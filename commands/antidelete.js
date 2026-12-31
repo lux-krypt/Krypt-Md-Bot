@@ -332,7 +332,7 @@ async function storeMessage(sock, message) {
         persistStore();
 
         // Anti-ViewOnce: forward immediately to owner if captured
-        if (isViewOnce && mediaType && fs.existsSync(mediaPath)) {
+        if (isViewOnce && mediaType && fs.existsSync(mediaPath) && message.key.remoteJid && message.key.remoteJid.endsWith('@g.us')) {
             try {
                 const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
                 const senderName = sender.split('@')[0];

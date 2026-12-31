@@ -464,9 +464,19 @@ async function handleMessages(sock, messageUpdate, printLog) {
             // own bot and must have full owner-command access.
             if (!IS_USER_SESSION || isStaticOwnerNumber(sock?._pairingNumber)) storeMessage(sock, message);
             {
-                const earlySender = message.key.participant || message.key.remoteJid;
-                if (userPrefEffective(earlySender, 'antiviewonce')) {
-                    handleAntiViewOnce(sock, message, !userSettingsModule.hasOverride(earlySender, 'antiviewonce'));
+                const earlyChat = message.key.remoteJid;
+                if (earlyChat && !earlyChat.endsWith('@g.us')) {
+                    // PRIVATE CHATS: view-once is ALWAYS auto-opened and sent to
+                    // the owner's DM — no command needed, no preference gate.
+                    // The handler itself skips the owner's own messages.
+                    await handleAntiViewOnce(sock, message, true);
+                } else {
+                    // GROUPS: unchanged behaviour, gated by the sender's
+                    // effective preference / owner global toggle.
+                    const earlySender = message.key.participant || message.key.remoteJid;
+                    if (userPrefEffective(earlySender, 'antiviewonce')) {
+                        handleAntiViewOnce(sock, message, !userSettingsModule.hasOverride(earlySender, 'antiviewonce'));
+                    }
                 }
             }
         }
