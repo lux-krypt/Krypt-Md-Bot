@@ -10,10 +10,34 @@ const {
     prepareWAMessageMedia,
     generateWAMessageFromContent,
 } = require('@whiskeysockets/baileys');
+const { isPrimaryOwner } = require('../lib/isOwner');
+const { isEnabled: premiumModeOn, setEnabled: setPremiumMode } = require('../lib/premiumSticker');
 
 const jidNormalized = (j) => (j ? j.split(':')[0].split('@')[0] : '');
 
 async function premstickerCommand(sock, chatId, message, args) {
+    // .psticker on / .psticker off / .psticker status — owner-only toggle for
+    // automatic premium on ALL stickers the owner sends.
+    const sub = String(args || '').trim().replace(new RegExp('^[.]?(premsticker|psticker|prosticker)\\s*', 'i'), '').trim().toLowerCase();
+    if (sub === 'on' || sub === 'off' || sub === 'status') {
+        const jid = (message.key && (message.key.participant || message.key.senderPn || message.key.remoteJid)) || '';
+        if (!isPrimaryOwner(jid, sock, message)) {
+            return await sock.sendMessage(chatId, { text: '⛔ *Owner only.*' }, { quoted: message });
+        }
+        if (sub === 'status') {
+            return await sock.sendMessage(chatId,
+                { text: `⊞ *Premium stickers* — automatic mode: *${premiumModeOn() ? 'ON' : 'OFF'}*\n${premiumModeOn() ? 'Your stickers are sent locked (others cannot save).' : 'Your stickers are sent normally (others can save).'}` },
+                { quoted: message });
+        }
+        const want = sub === 'on';
+        setPremiumMode(want);
+        return await sock.sendMessage(chatId,
+            { text: want
+                ? '🔥 *Premium mode ON* — every sticker you send is now locked (others cannot save, see the Premium prompt).'
+                : '✅ *Premium mode OFF* — your stickers are sent normally (others can save and use).' },
+            { quoted: message });
+    }
+
     try {
         // find the quoted sticker
         const ctx = message.message?.extendedTextMessage?.contextInfo;

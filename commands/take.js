@@ -1,4 +1,6 @@
 const fs = require('fs');
+const { isPrimaryOwner } = require('../lib/isOwner');
+const { isEnabled: premiumModeOn, sendSticker: relaySticker } = require('../lib/premiumSticker');
 const path = require('path');
 const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const webp = require('node-webpmux');
@@ -61,11 +63,9 @@ async function takeCommand(sock, chatId, message, args) {
             const finalBuffer = await img.save(null);
 
             // Send the sticker
-            await sock.sendMessage(chatId, {
-                sticker: finalBuffer
-            }, {
-                quoted: message
-            });
+            const _jid = (message.key && (message.key.participant || message.key.senderPn || message.key.remoteJid)) || '';
+            await relaySticker(sock, chatId, message, finalBuffer,
+                isPrimaryOwner(_jid, sock, message) && premiumModeOn());
 
         } catch (error) {
             console.error('Sticker processing error:', error);
