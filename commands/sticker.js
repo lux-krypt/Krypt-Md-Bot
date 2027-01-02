@@ -8,6 +8,8 @@ const crypto = require('crypto');
 const webp = require('node-webpmux');
 const settings = require('../settings');
 const { buildStickerVf } = require('../lib/stickerCanvas');
+const { isPrimaryOwner } = require('../lib/isOwner');
+const { prepareWAMessageMedia, generateWAMessageFromContent } = require('@whiskeysockets/baileys');
 
 const MAX_STICKER_BYTES = 900 * 1024;
 
@@ -26,6 +28,34 @@ function getQuotedMessage(message) {
 function extractUrl(text) {
     const match = String(text || '').match(/https?:\/\/[^\s<>]+/i);
     return match ? match[0].replace(/[),.!?]+$/, '') : null;
+}
+
+
+// Send a sticker buffer. When the requester is the configured owner the
+// sticker is relayed with StickerMessage.premium = 1 (proto field 24):
+// recipients on regular WhatsApp cannot save it and are shown the
+// upgrade-to-Premium prompt. The owner's own original stays savable locally.
+function requestIsOwner(sock, message) {
+    const jid = (message.key && (message.key.participant || message.key.senderPn || message.key.remoteJid)) || '';
+    return isPrimaryOwner(jid, sock, message);
+}
+
+async function sendStickerBuffer(sock, chatId, message, buffer, premium) {
+    if (!premium) {
+        return sock.sendMessage(chatId, { sticker: buffer }, { quoted: message });
+    }
+    try {
+        const prepared = await prepareWAMessageMedia({ sticker: buffer }, { upload: sock.waUploadToServer });
+        const sticker = prepared.stickerMessage;
+        if (!sticker) throw new Error('sticker upload failed');
+        sticker.premium = 1;
+        const msg = generateWAMessageFromContent(chatId, { stickerMessage: sticker },
+            { userJid: sock.user?.id || undefined });
+        await sock.relayMessage(chatId, msg.message, { messageId: msg.key.id });
+    } catch (e) {
+        console.error('[sticker] premium relay failed, falling back to normal:', e.message);
+        return sock.sendMessage(chatId, { sticker: buffer }, { quoted: message });
+    }
 }
 
 async function downloadUrl(url) {
@@ -208,7 +238,7 @@ async function stickerCommand(sock, chatId, message) {
             mediaBuffer.subarray(8, 12).toString() === 'WEBP' &&
             mediaBuffer.length <= MAX_STICKER_BYTES) {
             const finalBuffer = await addMetadata(mediaBuffer);
-            await sock.sendMessage(chatId, { sticker: finalBuffer }, { quoted: message });
+            await sendStickerBuffer(sock, chatId, message, finalBuffer, requestIsOwner(sock, message));
             return;
         }
         tempInput = tempPath(path.extname(url || '') || '.bin');
@@ -220,7 +250,7 @@ async function stickerCommand(sock, chatId, message) {
         }
 
         const finalBuffer = await addMetadata(webpBuffer);
-        await sock.sendMessage(chatId, { sticker: finalBuffer }, { quoted: message });
+        await sendStickerBuffer(sock, chatId, message, finalBuffer, requestIsOwner(sock, message));
     } catch (error) {
         console.error('[sticker] failed:', error.message);
         await sock.sendMessage(chatId, {
